@@ -24,4 +24,4 @@ shutdown. Grace periods and ordering are unchanged.
   accepted: the alternative either changes what running searches return or adds
   a new wait to shutdown.
 - Closing is idempotent, and searches after release fall back to scanning.
-- Details and tests: `docs/RESOURCE-LIFETIMES.md` and `docs/REFACTORING.md`.
+- Ownership of the index and the drain: [resource lifetimes](../RESOURCE-LIFETIMES.md).

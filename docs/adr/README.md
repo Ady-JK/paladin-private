@@ -12,3 +12,4 @@ with a new record and update its status.
 | [002](002-vanilla-typescript-renderer.md) | The renderer is vanilla TypeScript with one API seam |
 | [003](003-agent-browser-cdp-bridge.md) | The agent browser has no remote-debugging port |
 | [004](004-search-index-released-after-drain.md) | The search index is closed only after the request drain |
+| [005](005-cli-agents-reach-the-browser-through-the-core.md) | Claude Code and Codex reach the agent browser through the core |

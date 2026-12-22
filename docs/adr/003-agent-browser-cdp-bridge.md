@@ -20,7 +20,7 @@ each session has an empty in-memory profile.
 ## Consequences
 
 - Never re-add `remote-debugging-port`. The isolated smoke (`pnpm test:browser`)
-  checks the bridge, frames, transfers and network policy.
+  exercises the agent browser's tabs, frames, transfers and network policy.
 - The bridge must implement the browser-level CDP calls Playwright needs, so a
   Playwright upgrade can require bridge changes.
 - Web tabs the user browses use a separate persistent partition and are not

@@ -58,7 +58,7 @@ remains available for the next take.
 
 `pnpm test:unit` includes worker-source tests with a controlled transcriber for
 flush ordering, error cleanup, line-index reset and warm-model reuse. The native
-`e2e/voiceElectron.spec.ts` separately exercises the bundled WASM binding through
+`../e2e/voiceElectron.spec.ts` separately exercises the bundled WASM binding through
 Electron preload/main IPC with synthetic silence, without recording a microphone.
 
 ## Building

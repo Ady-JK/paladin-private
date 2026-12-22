@@ -63,6 +63,7 @@ Keep their existing no-target and hide behavior when refactoring.
 | `views:snapshot` | No input; captures the visible personal or agent browser view, or returns `null`. Capture is size-bounded and failure-tolerant. |
 | `views:navigate` | Requires an existing valid view name and credential-free HTTPS URL. Refusal returns `false`; navigation failure retains the current best-effort handling. |
 | `views:reload` | Reloads an existing keyed view if present; returns `true`. |
+| `views:stop` | Stops an existing keyed view's navigation and publishes its current state; returns `false` if the view is absent. |
 | `views:back` | Uses the existing keyed view's history; returns `false` if it cannot go back. |
 | `views:forward` | Uses the existing keyed view's history; returns `false` if it cannot go forward. |
 | `views:drop` | Destroys/removes an existing keyed view if present; returns `true`. |
@@ -128,9 +129,8 @@ text and overflow behavior are unchanged. Tests retain a real fixture stream
 and explicitly deliver delayed callbacks; they do not depend on an OS race.
 
 [`contracts/host.d.ts`](../desktop-app/contracts/host.d.ts) owns the existing
-loose host types. `sidecar.ts` and `turnNotify.ts` retain their prior type
-exports, while transport no longer takes its wire type from notification
-formatting. Event payloads and additional fields pass through unchanged.
+loose host types. `sidecar.ts` and `turnNotify.ts` keep their previous type
+exports. Event payloads and additional fields pass through unchanged.
 This is envelope decoding; it adds no stricter nested schema or ID admission
 policy.
 
@@ -167,7 +167,7 @@ the stream. The queue preserves notice order without adding a total ordering
 between independent producers. The caller retains writer lifetime ownership;
 write errors remain best-effort without retries. EOF flushes the notice queue
 after the existing shutdown waits; signal-driven exit adds no drain or join.
-Blocked stdout and the unbounded notice queue remain lifecycle audit items.
+A blocked stdout stalls the writer, and the notice queue is unbounded; see [resource lifetimes](RESOURCE-LIFETIMES.md).
 
 Each `rpcMethod` registration owns its handler, run class and turn-start flag.
 Dispatch and queued-lane continuation read classification from that same entry;
@@ -207,13 +207,12 @@ exists or changed, even when the caller holds its real version. Tests cover
 read/save/diagnose/list refusals, and `TestIDEFileStatusRevealsNothing...` and
 `TestIDEFileStatusRefusesMoreThanTheCheckLimit` characterize the status call; a
 temporary removal of the scope check made the former fail. Other RPC families
-(session, provider, memory, hook, agent and browser methods) have not been audited
-in this pass.
+are not covered here; check their handlers before relying on their input handling.
 
 ## Go RPC path and identifier inputs
 
 The renderer supplies session IDs, workspace paths and file names to the Go
-host. Audited per input, with the guard and the test that fails if it is removed:
+host. Each input, its guard and a test that fails if the guard is removed:
 
 | Input | Guard | Test |
 | --- | --- | --- |
@@ -243,11 +242,10 @@ host. Audited per input, with the guard and the test that fails if it is removed
 | `mcpParse` text | Parsed only; nothing is run or written | `parse_test.go` |
 | `addProvider` / `updateProvider` input | `ValidateProviderInput`: a one-word name without separators, an `http(s)` URL, a key for new providers and a known API type; the key goes to the key store, never into `providers.json`. Provider configuration itself was read, not changed | `TestValidateProviderInput` |
 
-Not yet audited input by input: the turn, approval, question, subagent, side-chat,
+Not covered in this table: the turn, approval, question, subagent, side-chat,
 job, budget, compaction, thinking, worktree, undo and Codex/Claude catalog
-methods. They take session or turn identifiers and free text for the model; each
-needs its own pass. The MCP methods were also audited separately
-for parameter encoding.
+methods. They take session or turn identifiers and free text for the model; check
+each handler and its service. MCP parameter encoding is described below.
 
 ## MCP request decoding
 
@@ -272,9 +270,8 @@ schema, new dependency or registration layer.
 Outgoing MCP requests and notifications share the checked `marshalMessage`
 encoder in [`client_rpc.go`](../core/internal/mcp/client_rpc.go). Parameter
 encoding failures return before transport send, with method context and a
-wrapped cause. Previously the parameter helper discarded its encoding error and
-the client sent a frame with no `params`, including for malformed raw tool
-arguments. Local validation failure does not retire the client or leave a pending
+wrapped cause. A malformed raw tool argument is reported rather than sent as a frame with no
+`params`. Local validation failure does not retire the client or leave a pending
 request, and the next valid request can still complete.
 
 Nil parameters remain omitted; typed nil and raw null remain JSON null. Empty
@@ -298,7 +295,8 @@ existing catch or uncaught path; there is no central retry or error suppression.
 | --- | --- |
 | `agent:event` | Opaque host/browser/lifecycle payload. Host text/reasoning keep their existing 16 ms coalescing through `HostEventBuffer`; browser and host lifecycle callbacks retain their direct paths. Host/browser forwarding catches reload errors; restart/failure callbacks retain their existing propagation. |
 | `app:open-session` | Session ID string. A notification restores/shows/focuses the current window before sending. With no window, the existing pending-open slot and window creation path apply. |
-| `views:state` | Personal-view name, URL, title and back/forward booleans. The producer keeps its window/guest checks, tracked-URL update and destruction-error catch before/during the snapshot send. |
+| `views:state` | Personal-view name, requested/committed URL, title, back/forward booleans, loading state, inline raster favicon and load error. Loading-only reports never restore the previous page's URL over a pending navigation. Favicon requests are capped at 64 KiB, time out after 8 s, and are cancelled on navigation or view destruction; the renderer CSP stays local-only. |
+| `views:shortcut` | Personal-view name and `address`, `new` or `close` action. A visible guest forwards platform-modifier L/T/W to the app renderer; no event or preload capability is exposed to website scripts. |
 | `voice:event` | Shared `VoiceEvent` payload. Resolves the current live window for each delivery and catches reload errors. |
 | `window:resized` | No payload. Existing maximize/full-screen listeners resolve `win` at callback time; their error behavior is unchanged. |
 
@@ -328,8 +326,8 @@ keep their original values and identity, including empty strings, zero, false
 and extension data. Malformed packets are ignored before they can settle a
 load, end a take, rearm idle cleanup or reach subscribers. Current-worker errors
 retain the existing optional-message fallback. This checks packet shape;
-same-worker stream correlation and exit joining remain separate lifecycle
-review items.
+same-worker stream correlation and exit joining are not checked here; see
+[resource lifetimes](RESOURCE-LIFETIMES.md).
 
 ## Agent-host browser requests
 
@@ -349,7 +347,7 @@ An unavailable origin fails through the existing reply diagnostic, without
 retrying against another host. Regular `Sidecar.invoke` continues to select
 the current child for fresh requests. The stdout source checks above prevent a
 late retired callback from starting browser work against a replacement child.
-Pipe disposal and callback lifetimes remain separate audit items.
+Pipe disposal and callback lifetimes are described in [resource lifetimes](RESOURCE-LIFETIMES.md).
 
 Controlled-host tests exercise the real main-process wiring and delivery module,
 including a deferred result settled after connection replacement. Real Node
@@ -438,12 +436,11 @@ transport receiver binding. The native IPC test verifies resize delivery and
 unsubscribe before and after recreating the macOS window; the native host
 streaming test verifies real sidecar event ordering separately.
 
-This inventories desktop entry points and the synchronous guest prompt, not
-every downstream Go RPC parameter, guest binding, pushed event or shutdown path.
-Keep those contracts
-and the [resource lifetime map](RESOURCE-LIFETIMES.md) in scope for the wider
-audit. Preserve existing errors and fallbacks when moving validation; shared
-types or a green inventory alone do not prove runtime validation.
+This table covers desktop entry points and the synchronous guest prompt. It does
+not cover every downstream Go RPC parameter, guest binding, pushed event or
+shutdown path; for resource ownership see [resource lifetimes](RESOURCE-LIFETIMES.md).
+Shared types alone do not prove runtime validation, so keep existing errors and
+fallbacks when moving validation.
 
 The [native voice test](../desktop-app/e2e/voiceElectron.spec.ts) separately
 exercises the actual preload, main-process VoiceManager and utility worker

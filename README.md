@@ -1,76 +1,105 @@
 # Paladin
 
-Paladin is a desktop coding agent. The Electron application provides chat, an IDE, terminals, browser surfaces and settings; a Go process called `agent-host` owns sessions, model requests, tools and persistence. The two halves communicate through a JSON-lines protocol. The desktop can start the core locally or run the same core over SSH.
+Paladin is a desktop coding agent. An Electron app provides the chat, IDE, terminals, browser panes and settings. A Go process, `agent-host`, owns sessions, model requests, tools, permissions and persistence. The two processes exchange one JSON object per line over stdin and stdout. There is no HTTP, SSE or WebSocket between them.
 
-This README maps the system as a whole. The [core README](core/README.md) explains the Go runtime; the [desktop README](desktop-app/README.md) covers Electron and the renderer. [PROTOCOL.md](desktop-app/PROTOCOL.md) is the authoritative request, response and event reference. [CONTRIBUTING.md](CONTRIBUTING.md) covers setup, local development and verification.
+This page maps the whole system and points to the detailed guides:
 
-## System boundaries
+| Read | For |
+| --- | --- |
+| [core/README.md](core/README.md) | The Go core: packages, turn lifecycle, tools, providers, storage. |
+| [desktop-app/README.md](desktop-app/README.md) | Electron, the renderer, the browser and voice surfaces, desktop build and tests. |
+| [desktop-app/PROTOCOL.md](desktop-app/PROTOCOL.md) | The JSONL request, response and event contract. Authoritative. |
+| [docs/IPC-BOUNDARIES.md](docs/IPC-BOUNDARIES.md) | Desktop IPC channels, their caller checks and runtime validation. |
+| [docs/RESOURCE-LIFETIMES.md](docs/RESOURCE-LIFETIMES.md) | Which component owns each goroutine, process, timer and cleanup path. |
+| [docs/AGENT-ADAPTERS.md](docs/AGENT-ADAPTERS.md) | Claude Code and Codex as external agents. |
+| [docs/AGENT-BROWSER.md](docs/AGENT-BROWSER.md) | The agent-controlled browser. |
+| [docs/adr/](docs/adr/README.md) | Decisions that are not obvious from the code. |
+| [AGENTS.md](AGENTS.md) | Working notes for coding agents: conventions and gotchas. |
+
+## Architecture
 
 ```mermaid
 flowchart LR
-  User --> Renderer["Renderer: TypeScript, DOM, CSS"]
-  Renderer -->|window.paladin| Preload["Electron preload bridge"]
-  Preload -->|IPC| Main["Electron main"]
-  Main -->|"JSONL over stdio or SSH"| Host["Go agent-host"]
-  Host --> Hub["Turn hub and agent loop"]
-  Hub --> Providers["Model providers / LiteLLM"]
-  Hub --> Tools["Tools, MCP"]
-  Host --> Data[("Session and configuration data")]
-  Main --> Views["Native browser views and terminals"]
-  Main --> Voice["Local voice worker"]
+  subgraph Desktop["Electron app · desktop-app/"]
+    UI["Renderer · src/<br/>TypeScript + DOM"]
+    PRE["Preload · electron/preload.ts"]
+    MAIN["Main · electron/main.ts<br/>CoreHost, Sidecar, windows"]
+    UI -- "window.paladin" --> PRE
+    PRE -- "Electron IPC" --> MAIN
+    MAIN --- VOICE["Voice utility process"]
+    MAIN --- VIEWS["Native views<br/>web tabs, agent browser"]
+  end
+  MAIN -- "JSON lines over stdio<br/>(local) or ssh -T (remote)" --> HOST
+  subgraph Core["Go core · core/"]
+    HOST["agent-host<br/>cmd/agent-host"] --> RT["runtime<br/>sessions, turn hub"]
+    RT --> LOOP["agent loop<br/>internal/agent"]
+    LOOP --> PROV["providers<br/>internal/inference"]
+    LOOP --> TOOLS["tools, MCP, LSP, hooks"]
+    RT --> DATA[("data directory<br/>sessions, config, memory")]
+  end
+  PROV -. "HTTP(S)" .-> MODELS["model providers"]
 ```
 
-The renderer does not own the agent loop or provider credentials. It calls the API wrapper in `desktop-app/src/core/api.ts`; preload exposes a narrow IPC bridge, and Electron main forwards core requests to the sidecar. In core mode, each input line is a JSON request and each output line is a response or event. Stdout is reserved for this protocol; diagnostics go to stderr. Provider HTTP streaming and MCP transports are separate from the desktop-to-core connection.
+The renderer has no Node or OS access. It reaches the host only through `desktop-app/src/core/api.ts`, which calls the preload bridge. Electron main owns the core connection, native views, the voice worker and every operation that needs OS or Electron privileges. The core owns agent decisions, provider requests, tool execution and storage.
 
-Electron owns native window and browser surfaces, whereas the Go core owns agent decisions and workspace operations. A remote core runs tools, sessions, provider access and storage on the remote host. Browser views and microphone capture remain on the desktop. See the [desktop connection description](desktop-app/README.md#local-and-remote-core) for the SSH boundary.
+Process ownership and trust boundaries:
 
-## What happens to a message
+| Component | Owns | Does not own |
+| --- | --- | --- |
+| Renderer (`desktop-app/src/`) | Presentation, local UI state, composing requests | Provider keys, tools, files, Node APIs |
+| Preload (`desktop-app/electron/preload.ts`) | The narrow `window.paladin` capability set | Business logic |
+| Electron main (`desktop-app/electron/`) | Windows, the core connection, native views, voice, OS dialogs | Agent behavior or session data |
+| agent-host (`core/cmd/agent-host/`) | JSONL dispatch, scheduling, event output | Rendering or window state |
+| Core runtime (`core/internal/runtime/`) | Sessions, turns, approvals, tools, persistence | Electron surfaces |
 
-1. The composer resolves file tags, copies attached images into the session when applicable, selects the provider and model, and calls `submitChat`.
-2. The host dispatcher validates and schedules the request. The turn hub returns a turn ID and a running or queued state without waiting for the answer. It serializes turns within a session and can run different sessions concurrently.
-3. The runtime builds an agent from the selected provider, transcript, prompt, project instructions, memory snapshot, available tools and the safety guard.
-4. The agent sends model rounds, emits text and reasoning, executes requested tools through the safety guard, appends results, and continues until it finishes, is stopped or encounters an unrecoverable error. A turn has no fixed productive-round limit.
-5. The hub emits sequenced events. The renderer routes them to the appropriate session, updates the chat and related panels, and can reattach to a running turn after a session switch.
-6. The core checkpoints work and records the transcript, usage and other session data. A finished turn is not dependent on the chat remaining visible.
+## Repository layout
 
-See [turn execution](core/README.md#turn-execution) and [renderer state](desktop-app/README.md#renderer-state-and-events) for the recovery and replay details.
-
-## Main components
-
-| Location | Responsibility |
+| Path | Contents |
 | --- | --- |
-| `core/cmd/agent-host/` | JSONL entry point, dispatcher, RPC registration and event output. |
-| `core/internal/runtime/` | Runtime composition, turn hub, sessions, approvals, subagents, MCP, jobs, undo and worktrees. |
-| `core/internal/agent/` | Per-turn model/tool loop, prompt construction, retries, compaction and stopping rules. |
-| `core/internal/inference/` | Provider interfaces, catalogs, dialect routing, streaming and usage. |
-| `core/internal/tools/` | Built-in tool registry and implementations. |
-| `core/internal/transcript/`, `session/`, `memory/` | Session files, history views, usage and memory. |
-| `desktop-app/electron/` | Electron main and preload, sidecar/SSH transport, browser views and voice process. |
-| `desktop-app/src/core/` | Renderer API boundary, shared state, DOM references and types. |
-| `desktop-app/src/features/` | Chat, sessions, model picker, IDE, browser, settings and other UI features. |
-| `desktop-app/src/styles/` | Feature CSS and shared theme tokens, imported in order by `src/styles.css`. |
-| `desktop-app/e2e/` | Playwright renderer, Electron and opt-in live integration tests. |
+| `core/` | Go module: `cmd/agent-host` (the sidecar) and `internal/` packages. |
+| `desktop-app/` | Electron app: `electron/` (main, preload), `src/` (renderer), `contracts/` (shared type-only declarations), `e2e/` (Playwright), `scripts/`, `voice/` and `voice-worker/`. |
+| `docs/` | Reference documents linked above. |
+| `AGENTS.md` | Notes for coding agents. |
 
-## Providers, tools and state
+Generated output such as `core/bin/`, `desktop-app/dist*/` and `desktop-app/release/` is not source.
 
-Provider definitions and model catalogs belong to the core. The renderer asks for a provider and model; the core resolves their configuration and protocol. LiteLLM is an OpenAI-compatible provider configured with a URL and key; Paladin does not run the proxy. GitHub Copilot uses its own authentication and catalog, including endpoint information used for model routing. Provider limits, token usage, pricing and context choices feed the model picker, compaction and usage views. Catalog refresh is scoped to the selected/default provider, not a refresh of every provider. Details and limitations are in the [core README](core/README.md#providers-and-models).
+## Setup
 
-The agent can use built-in tools and MCP servers. Calls go through the registry and permission system before execution; plan mode restricts available tools. The interactive user terminal is a separate PTY and runs directly with user account permissions, as do approved agent commands. Browser tabs for the user and the agent-controlled browser are distinct surfaces with different storage and permissions.
+- **Go:** the toolchain version in `core/go.mod`.
+- **Node.js and pnpm:** the repository does not pin versions in a version file. Use versions that install `desktop-app/pnpm-lock.yaml` without changing it.
+- **Lint tools:** `golangci-lint` and `deadcode` must be in `$(go env GOPATH)/bin`, or passed to `make lint` as `GOLANGCI_LINT=` and `DEADCODE=`.
+- **Dependencies:** install from the approved internal package registry configuration. Do not change registry settings to install.
 
-Sessions contain a workspace, transcript, settings and usage. The core's data directory defaults to the OS configuration directory plus `paladin`; `PALADIN_DATA_DIR` overrides it. Provider secrets normally use the OS keychain; tests can use `PALADIN_KEYSTORE=memory`. Session history and configuration live under the data directory, not in the source checkout. See [storage and recovery](core/README.md#storage-and-recovery).
+```sh
+cd desktop-app && pnpm install
+```
 
-## Build and validation connections
+## Commands
 
-The root `Makefile` connects voice asset preparation, the Go sidecar, the renderer and Electron packaging:
+Run from the repository root.
 
 | Command | Effect |
 | --- | --- |
-| `make` or `make app-dev` | Prepare voice assets, build the sidecar and Electron code, then run Vite and Electron for development. |
-| `make app` | Prepare voice assets, clean generated outputs, build the release sidecar and package the desktop app into `desktop-app/release/`. |
-| `make test` | Run Go tests, UI typechecking, build checks and Playwright tests. |
-| `make check` | Run the local lint and test gates in order, stopping on failure. |
-| `make lint` | Run the configured Go and desktop lint/dead-code checks. |
-| `make fmt` | Apply the configured Go and desktop formatters. |
-| `make voice` / `make voice-all` | Prepare the default voice assets / all registered models. |
+| `make` or `make app-dev` | Prepare voice assets, build the sidecar and Electron code, then start Vite on port 5173 and Electron. |
+| `make app` | Run `make clean`, build an optimized static sidecar and package the app into `desktop-app/release/`. |
+| `make voice` | Extract the vendored voice runtime and default model. Works offline. |
+| `make voice-all` | Also prepare the other registered voice models. Missing files may be downloaded. |
+| `make fmt` | Format Go (`golangci-lint fmt`) and desktop sources (Prettier). |
+| `make lint` | golangci-lint and `deadcode`, then desktop ESLint, knip and Prettier checks. |
+| `make hygiene` | `go mod verify` and an offline scan of tracked files for credential-shaped values. |
+| `make test` | Go tests and host build; desktop typecheck, unit tests, build tests, Electron build and Playwright. |
+| `make check` | `lint`, then `hygiene`, then `test`, stopping at the first failure. |
+| `make clean` | Remove `core/bin`, desktop build outputs and test results. |
 
-`make app` invokes `make clean`, which removes generated build output and test results. The default voice runtime archive and Tiny model are vendored; optional models or missing assets may require a download. Use the project's existing internal package registry configuration for dependency installation. These commands do not start a LiteLLM proxy.
+Focused commands:
+
+```sh
+cd core && go test ./internal/runtime -run TestName -v      # one Go test
+cd desktop-app && pnpm exec playwright test e2e/chat.spec.ts  # one spec file
+```
+
+## Troubleshooting
+
+- **Port 5173 is in use:** Vite is configured with `strictPort`, so it fails instead of choosing another port. Stop the process that owns the port.
+- **`make lint` cannot find `golangci-lint`:** install it into `$(go env GOPATH)/bin` or set `GOLANGCI_LINT`.
+- **Provider or live tests skipped or failing:** live tests are opt-in and need real provider configuration. Default test runs use local doubles.
