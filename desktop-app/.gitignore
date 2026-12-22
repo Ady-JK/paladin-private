@@ -15,4 +15,5 @@ voice/wasm/
 voice/worker.mjs
 voice/NOTICES.md
 voice/.extract/
-voice/models/medium-streaming-en/
+voice/models/medium-streaming-en/decoder_kv.ort
+voice/models/medium-streaming-en/encoder.ort
