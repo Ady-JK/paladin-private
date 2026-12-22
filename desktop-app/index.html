@@ -214,6 +214,16 @@
             <span data-icon="code-branch" class="[&>svg]:h-[18px] [&>svg]:w-[18px]"></span
             ><span id="sessionChangesCount" class="rail-count"></span>
           </button>
+          <button
+            id="extensionsBtn"
+            type="button"
+            class="rail-btn"
+            title="Extensions — plugins, MCP, hooks, skills"
+            aria-label="Extensions"
+            aria-haspopup="dialog"
+          >
+            <span data-icon="puzzle" class="[&>svg]:h-[18px] [&>svg]:w-[18px]"></span>
+          </button>
           <button id="ideTerminalToggle" type="button" class="rail-btn" title="Terminal" aria-label="Terminal">
             <span data-icon="terminal" class="[&>svg]:h-[18px] [&>svg]:w-[18px]"></span>
           </button>
@@ -748,6 +758,69 @@
     </div>
 
     <!-- ==================== SETTINGS ==================== -->
+    <!-- Extensions hub: one place for plugins, MCP servers, hooks, skills, apps
+         and tools. Codex's own are managed through its app-server; Paladin's
+         own are the panes that used to live in Settings. -->
+    <div id="extensionsModal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
+      <div
+        id="extensionsShell"
+        class="modal-card ext-shell flex h-[90vh] w-[90vw] max-w-[1180px] flex-col overflow-hidden rounded-xl border border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900"
+        aria-labelledby="extTitle"
+      >
+        <div class="ext-head">
+          <div class="ext-head-text">
+            <h2 id="extTitle">Extensions</h2>
+            <p id="extSubtitle"></p>
+          </div>
+          <div id="extScope" class="ext-scope" role="radiogroup" aria-label="Whose extensions">
+            <button type="button" role="radio" data-ext-scope="codex" aria-checked="true">Codex</button>
+            <button type="button" role="radio" data-ext-scope="paladin" aria-checked="false">Paladin</button>
+          </div>
+          <button id="extensionsCloseBtn" type="button" class="ext-close" aria-label="Close extensions">
+            <span data-icon="xmark"></span>
+          </button>
+        </div>
+        <div id="extTabs" class="ext-tabs" role="tablist" aria-label="Extension kinds">
+          <button id="extTabPlugins" type="button" role="tab" data-ext-tab="plugins">Plugins</button>
+          <button id="extTabMcp" type="button" role="tab" data-ext-tab="mcp">MCP servers</button>
+          <button id="extTabHooks" type="button" role="tab" data-ext-tab="hooks">Hooks</button>
+          <button id="extTabSkills" type="button" role="tab" data-ext-tab="skills">Skills</button>
+          <button id="extTabApps" type="button" role="tab" data-ext-tab="apps">Apps</button>
+          <button id="extTabTools" type="button" role="tab" data-ext-tab="tools">Tools</button>
+        </div>
+        <div class="ext-main">
+          <div class="ext-body">
+            <section
+              id="extPanePlugins"
+              class="ext-pane"
+              role="tabpanel"
+              aria-labelledby="extTabPlugins"
+              hidden
+            ></section>
+            <section id="extPaneMcp" class="ext-pane" role="tabpanel" aria-labelledby="extTabMcp" hidden>
+              <div id="extMcpCodex" hidden></div>
+              <div id="extMcpPaladin" class="text-xs" hidden><div id="mcpBody" class="text-xs"></div></div>
+            </section>
+            <section id="extPaneHooks" class="ext-pane" role="tabpanel" aria-labelledby="extTabHooks" hidden>
+              <div id="extHooksCodex" hidden></div>
+              <div id="extHooksPaladin" class="text-xs" hidden><div id="hooksBody" class="text-xs"></div></div>
+            </section>
+            <section id="extPaneSkills" class="ext-pane" role="tabpanel" aria-labelledby="extTabSkills" hidden>
+              <div id="extSkillsCodex" hidden></div>
+              <div id="extSkillsPaladin" hidden></div>
+            </section>
+            <section id="extPaneApps" class="ext-pane" role="tabpanel" aria-labelledby="extTabApps" hidden>
+              <div id="extAppsCodex"></div>
+            </section>
+            <section id="extPaneTools" class="ext-pane text-xs" role="tabpanel" aria-labelledby="extTabTools" hidden>
+              <div id="toolsBody" class="text-xs"></div>
+            </section>
+          </div>
+          <aside id="extPluginDetail" class="ext-detail" aria-label="Plugin details" hidden></aside>
+        </div>
+      </div>
+    </div>
+
     <div id="settingsModal" class="modal-overlay fixed inset-0 z-50 hidden items-center justify-center p-4">
       <div
         id="settingsShell"
@@ -1153,17 +1226,6 @@
               <div id="memoryBody" class="text-xs"></div>
             </div>
 
-            <div id="settingsPaneMcp" class="hidden">
-              <div id="mcpBody" class="text-xs"></div>
-            </div>
-
-            <div id="settingsPaneHooks" class="hidden">
-              <div id="hooksBody" class="text-xs"></div>
-            </div>
-
-            <div id="settingsPaneTools" class="hidden">
-              <div id="toolsBody" class="text-xs"></div>
-            </div>
             <div id="settingsPaneCustomize" class="hidden h-full">
               <div id="customizeBody" class="h-full text-xs"></div>
             </div>

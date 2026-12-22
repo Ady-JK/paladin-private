@@ -23,11 +23,8 @@ import {
   settingsNavMemoryEl,
   settingsPaneMemoryEl,
   settingsNavMcpEl,
-  settingsPaneMcpEl,
   settingsNavHooksEl,
-  settingsPaneHooksEl,
   settingsNavToolsEl,
-  settingsPaneToolsEl,
   settingsNavCustomizeEl,
   settingsPaneCustomizeEl,
   settingsPaneAppearanceEl,
@@ -69,9 +66,9 @@ import { load as loadAnalytics } from "./analytics";
 import { initBudgetSettings, loadDefaultBudget } from "./budget";
 import { refreshResources } from "./resources";
 import { loadMemory } from "./memory";
-import { initMcp, loadMcp, syncMcp } from "./mcp";
-import { loadHooks } from "./hooks";
-import { initToolSwitches, loadTools, syncTools } from "./toolSwitches";
+import { initMcp, syncMcp } from "./mcp";
+import { openExtensions, type ExtTab } from "./extensions/hub";
+import { initToolSwitches, syncTools } from "./toolSwitches";
 import { initCustomize, loadCustomize } from "./customize";
 import { motionPref, setMotionPref, type MotionPref } from "../ui/motion";
 import { getColorMode, setColorMode, type ColorMode } from "./window";
@@ -85,9 +82,6 @@ export type SettingsNav =
   | "appearance"
   | "resources"
   | "memory"
-  | "mcp"
-  | "hooks"
-  | "tools"
   | "customize";
 
 type FontSize = "small" | "default" | "large";
@@ -111,9 +105,6 @@ const paintSettingsNav = (tab: SettingsNav): void => {
     appearance: "Set the app's color, text size, and motion.",
     resources: "Inspect processes and resources used by the current session.",
     memory: "Review the context Paladin carries into future turns.",
-    mcp: "Manage connected tool servers.",
-    hooks: "Manage actions that run at defined points in a turn.",
-    tools: "Choose which tools are available to the agent.",
     customize:
       "Edit every built-in text the agent gets: prompts, tool guidance, reminders, subagents, commands, skills and settings files.",
   };
@@ -126,9 +117,6 @@ const paintSettingsNav = (tab: SettingsNav): void => {
     ["appearance", settingsNavAppearanceEl, settingsPaneAppearanceEl, "Appearance"],
     ["resources", settingsNavResourcesEl, settingsPaneResourcesEl, "Resources"],
     ["memory", settingsNavMemoryEl, settingsPaneMemoryEl, "Memory"],
-    ["mcp", settingsNavMcpEl, settingsPaneMcpEl, "MCP servers"],
-    ["hooks", settingsNavHooksEl, settingsPaneHooksEl, "Hooks"],
-    ["tools", settingsNavToolsEl, settingsPaneToolsEl, "Tools"],
     ["customize", settingsNavCustomizeEl, settingsPaneCustomizeEl, "Customize"],
   ];
   for (const [name, btn, pane, title] of tabs) {
@@ -467,12 +455,6 @@ export const openSettings = (tab: SettingsNav = "workspace"): void => {
   paintSettingsNav(tab);
   if (tab === "memory") {
     void loadMemory();
-  } else if (tab === "mcp") {
-    void loadMcp();
-  } else if (tab === "hooks") {
-    void loadHooks();
-  } else if (tab === "tools") {
-    void loadTools();
   } else if (tab === "customize") {
     void loadCustomize();
   } else if (tab === "resources") {
@@ -585,25 +567,24 @@ export function initSettings(reconnect: () => Promise<void>): void {
       setMotionPref(input.value as MotionPref);
     }
   });
-  initMcp(() => openSettings("mcp"));
-  initToolSwitches(() => openSettings("tools"));
-  settingsNavToolsEl.addEventListener("click", () => {
-    paintSettingsNav("tools");
-    void loadTools();
-  });
+  initMcp(() => openExtensions({ tab: "mcp", scope: "paladin" }));
+  initToolSwitches(() => openExtensions({ tab: "tools", scope: "paladin" }));
+  // MCP servers, hooks and tools live in the Extensions hub now: these three
+  // entries stay in Settings only as links that open it on the right tab.
+  const hubLink = (button: HTMLButtonElement, tab: ExtTab): void => {
+    button.addEventListener("click", () => {
+      closeSettings();
+      openExtensions({ tab, scope: "paladin" });
+    });
+  };
+  hubLink(settingsNavToolsEl, "tools");
   initCustomize();
   settingsNavCustomizeEl.addEventListener("click", () => {
     paintSettingsNav("customize");
     void loadCustomize();
   });
-  settingsNavMcpEl.addEventListener("click", () => {
-    paintSettingsNav("mcp");
-    void loadMcp();
-  });
-  settingsNavHooksEl.addEventListener("click", () => {
-    paintSettingsNav("hooks");
-    void loadHooks();
-  });
+  hubLink(settingsNavMcpEl, "mcp");
+  hubLink(settingsNavHooksEl, "hooks");
   settingsNavMemoryEl.addEventListener("click", () => {
     paintSettingsNav("memory");
     void loadMemory();

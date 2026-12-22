@@ -31,6 +31,7 @@ import { closeNewSite, initWeb } from "./features/web";
 import { clearUsage, closeUsageDashboard, initUsage } from "./features/usage";
 import { closeSettings, initSettings, openSettings } from "./features/settings";
 import { initMemory } from "./features/memory";
+import { initExtensions } from "./features/extensions/hub";
 import { initFilePicker, closeFilePicker } from "./features/filePicker";
 import { initMentions } from "./features/mentions";
 import { initSlash } from "./features/slash";
@@ -133,6 +134,7 @@ window.addEventListener("DOMContentLoaded", () => {
   initProjectNew();
   initSettings(connect);
   initMemory();
+  initExtensions();
   initSessions();
   initSidePane();
   const ideButton = $<HTMLButtonElement>("#ideModeBtn");

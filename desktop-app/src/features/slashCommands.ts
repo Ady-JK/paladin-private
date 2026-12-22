@@ -115,6 +115,15 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     chevron: true,
   },
   {
+    name: "plugins",
+    label: "Plugins & extensions",
+    desc: "Plugins, MCP servers, hooks, skills and apps in one place",
+    hint: "/plugins",
+    icon: "puzzle",
+    args: "none",
+    chevron: true,
+  },
+  {
     name: "tools",
     label: "Tools",
     desc: "Switch tools on or off for this session",
@@ -238,6 +247,15 @@ export const CODEX_COMMANDS: SlashCommand[] = [
     hint: "/mcp",
     icon: "sl-plug",
     args: "none",
+  },
+  {
+    name: "plugins",
+    label: "Plugins & extensions",
+    desc: "Install and manage Codex's plugins, MCP servers, hooks, skills and apps",
+    hint: "/plugins",
+    icon: "puzzle",
+    args: "none",
+    chevron: true,
   },
   {
     name: "plan",

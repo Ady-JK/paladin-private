@@ -1,0 +1,641 @@
+/* ============ Extensions hub: plugins, MCP, hooks, skills, apps, tools ============ */
+
+.ext-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 20px 10px;
+}
+.ext-head-text {
+  min-width: 0;
+  flex: 1;
+}
+.ext-head-text h2 {
+  font-size: 15px;
+  font-weight: 650;
+  color: var(--color-slate-900);
+}
+.dark .ext-head-text h2 {
+  color: var(--color-slate-100);
+}
+.ext-head-text p {
+  margin-top: 2px;
+  font-size: 12px;
+  color: var(--color-slate-500);
+}
+.ext-close {
+  border-radius: 8px;
+  padding: 6px;
+  color: var(--color-slate-400);
+}
+.ext-close:hover {
+  background: var(--color-slate-100);
+  color: var(--color-slate-600);
+}
+.dark .ext-close:hover {
+  background: var(--color-slate-800);
+  color: var(--color-slate-200);
+}
+
+/* Codex | Paladin switch */
+.ext-scope {
+  display: inline-flex;
+  flex: none;
+  border: 1px solid var(--color-slate-200);
+  border-radius: 9px;
+  padding: 2px;
+  background: var(--color-slate-50);
+}
+.dark .ext-scope {
+  border-color: rgb(255 255 255 / 0.08);
+  background: rgb(255 255 255 / 0.03);
+}
+.ext-scope button {
+  border-radius: 7px;
+  padding: 4px 12px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--color-slate-500);
+}
+.ext-scope button[aria-checked="true"] {
+  background: var(--color-white, #fff);
+  color: var(--color-slate-900);
+  box-shadow: 0 1px 2px rgb(15 15 30 / 0.12);
+}
+.dark .ext-scope button[aria-checked="true"] {
+  background: var(--color-slate-800);
+  color: var(--color-slate-100);
+}
+
+/* Tabs */
+.ext-tabs {
+  display: flex;
+  gap: 2px;
+  padding: 0 14px;
+  border-bottom: 1px solid var(--color-slate-200);
+  overflow-x: auto;
+}
+.dark .ext-tabs {
+  border-color: var(--color-slate-800);
+}
+.ext-tabs [role="tab"] {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 9px 12px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--color-slate-500);
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+}
+.ext-tabs [role="tab"][hidden] {
+  display: none;
+}
+.ext-tabs [role="tab"]:hover {
+  color: var(--color-slate-800);
+}
+.dark .ext-tabs [role="tab"]:hover {
+  color: var(--color-slate-200);
+}
+.ext-tabs [role="tab"][aria-selected="true"] {
+  color: var(--color-slate-900);
+  border-bottom-color: var(--color-accent-600);
+}
+.dark .ext-tabs [role="tab"][aria-selected="true"] {
+  color: var(--color-slate-100);
+  border-bottom-color: var(--color-accent-500);
+}
+.ext-tabs [role="tab"]:focus-visible,
+.ext-scope button:focus-visible,
+.ext-chip:focus-visible,
+.ext-card-name:focus-visible,
+.ext-link:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: 2px;
+}
+.ext-count {
+  border-radius: 9999px;
+  padding: 0 6px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: var(--color-slate-500);
+  background: var(--color-slate-100);
+}
+.dark .ext-count {
+  color: var(--color-slate-400);
+  background: rgb(255 255 255 / 0.07);
+}
+
+/* Body: the list on the left, a plugin's details beside it when one is open */
+.ext-main {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+}
+.ext-body {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+.ext-pane {
+  position: relative;
+  padding: 16px 20px 24px;
+  /* The Settings panes these replace sat in a text-xs container; the same size here. */
+  font-size: 12px;
+}
+.ext-pane .mem-blurb {
+  margin: 2px 0 12px;
+}
+.ext-toolbar .mcp-btn,
+.ext-market-actions .mcp-btn,
+.ext-market-add .mcp-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.ext-pane[hidden],
+.ext-pane > [hidden],
+.ext-detail[hidden] {
+  display: none;
+}
+
+/* Toolbar */
+.ext-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.ext-grow {
+  flex: 1;
+  min-width: 140px;
+}
+.ext-search {
+  flex: 1;
+  min-width: 160px;
+  border-radius: 8px;
+  border: 1px solid var(--color-slate-200);
+  background: var(--color-white, #fff);
+  padding: 6px 10px;
+  font-size: 12px;
+  color: var(--color-slate-800);
+}
+.ext-search.ext-ref {
+  flex: 0 1 190px;
+  min-width: 120px;
+}
+.dark .ext-search {
+  border-color: rgb(255 255 255 / 0.1);
+  background: rgb(255 255 255 / 0.04);
+  color: var(--color-slate-200);
+}
+.ext-search:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: 1px;
+}
+.ext-chips {
+  display: inline-flex;
+  gap: 4px;
+}
+.ext-chip {
+  border-radius: 9999px;
+  border: 1px solid var(--color-slate-200);
+  padding: 4px 11px;
+  font-size: 12px;
+  color: var(--color-slate-600);
+}
+.dark .ext-chip {
+  border-color: rgb(255 255 255 / 0.1);
+  color: var(--color-slate-400);
+}
+.ext-chip.is-on {
+  border-color: transparent;
+  background: var(--color-accent-600);
+  color: #fff;
+}
+
+/* Notes */
+.ext-note {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+  border-radius: 9px;
+  border: 1px solid var(--color-slate-200);
+  background: var(--color-slate-50);
+  padding: 8px 12px;
+  font-size: 12px;
+  color: var(--color-slate-600);
+}
+.dark .ext-note {
+  border-color: rgb(255 255 255 / 0.08);
+  background: rgb(255 255 255 / 0.03);
+  color: var(--color-slate-300);
+}
+.ext-note > span {
+  flex: 1;
+  min-width: 160px;
+}
+.ext-note.is-warn {
+  border-color: rgb(245 158 11 / 0.35);
+}
+.ext-note.is-ok {
+  border-color: rgb(16 185 129 / 0.35);
+}
+.ext-note.is-error {
+  border-color: rgb(244 63 94 / 0.4);
+  color: var(--color-agent-rose);
+}
+
+/* Plugin cards */
+.ext-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  gap: 10px;
+}
+.ext-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 12px;
+  border: 1px solid var(--color-slate-200);
+  background: var(--color-white, #fff);
+  padding: 12px;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease,
+    opacity 140ms ease;
+}
+.dark .ext-card {
+  border-color: rgb(255 255 255 / 0.07);
+  background: rgb(255 255 255 / 0.025);
+}
+.ext-card:hover {
+  box-shadow: 0 8px 22px -16px rgb(15 15 30 / 0.4);
+}
+.ext-card.is-busy {
+  opacity: 0.7;
+}
+.ext-card-head,
+.ext-detail-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ext-card-title {
+  min-width: 0;
+  flex: 1;
+}
+.ext-card-name {
+  max-width: 100%;
+  overflow: hidden;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-slate-900);
+}
+.dark .ext-card-name {
+  color: var(--color-slate-100);
+}
+.ext-card-name:hover {
+  text-decoration: underline;
+}
+.ext-card-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 11px;
+  color: var(--color-slate-500);
+}
+.ext-card-desc {
+  display: -webkit-box;
+  min-height: 2.7em;
+  overflow: hidden;
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--color-slate-600);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.dark .ext-card-desc {
+  color: var(--color-slate-400);
+}
+.ext-card-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.ext-card-badges:empty {
+  display: none;
+}
+.ext-card-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: auto;
+}
+.ext-state {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--color-slate-500);
+}
+.ext-state.is-on {
+  color: var(--color-agent-emerald);
+}
+.ext-blocked {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--color-slate-500);
+}
+.mcp-badge.is-update {
+  color: #92400e;
+  background: rgb(245 158 11 / 0.18);
+}
+.dark .mcp-badge.is-update {
+  color: #fbbf24;
+}
+.mcp-badge.is-warn {
+  color: #92400e;
+  background: rgb(245 158 11 / 0.18);
+}
+.dark .mcp-badge.is-warn {
+  color: #fbbf24;
+}
+
+/* A plugin's mark: its colour and first letter, or its small logo. */
+.ext-tile {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex: none;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--color-accent-600);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 650;
+}
+.ext-tile.has-logo {
+  background: var(--color-slate-100);
+}
+.ext-tile img {
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  object-fit: contain;
+}
+
+/* Marketplaces */
+.ext-markets {
+  margin-bottom: 14px;
+  border-radius: 12px;
+  border: 1px dashed var(--color-slate-300);
+  padding: 12px;
+}
+.dark .ext-markets {
+  border-color: rgb(255 255 255 / 0.14);
+}
+.ext-market-list {
+  margin: 8px 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ext-market {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border-radius: 8px;
+  padding: 6px 8px;
+}
+.ext-market:hover {
+  background: var(--color-slate-50);
+}
+.dark .ext-market:hover {
+  background: rgb(255 255 255 / 0.03);
+}
+.ext-market-main {
+  min-width: 0;
+  flex: 1;
+  font-size: 12px;
+}
+.ext-market-meta {
+  margin-left: 8px;
+  color: var(--color-slate-500);
+}
+.ext-market-src {
+  display: inline-block;
+  max-width: 320px;
+  overflow: hidden;
+  vertical-align: bottom;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ext-market-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.ext-market-add {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* Plugin details */
+.ext-detail {
+  display: flex;
+  width: min(400px, 45%);
+  flex: none;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+  border-left: 1px solid var(--color-slate-200);
+  background: var(--color-slate-50);
+  padding: 16px;
+}
+.dark .ext-detail {
+  border-color: rgb(255 255 255 / 0.08);
+  background: rgb(255 255 255 / 0.02);
+}
+.ext-detail-head h3 {
+  font-size: 14px;
+  font-weight: 650;
+}
+.ext-detail-desc {
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--color-slate-600);
+  white-space: pre-line;
+}
+.dark .ext-detail-desc {
+  color: var(--color-slate-300);
+}
+.ext-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.ext-detail-sec h4 {
+  margin-bottom: 4px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.ext-detail-sec ul {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+}
+.ext-detail-sec li span {
+  color: var(--color-slate-500);
+}
+.ext-detail code,
+.ext-code,
+.ext-skill-id {
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+.ext-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.ext-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-accent-600);
+}
+.ext-link:hover {
+  text-decoration: underline;
+}
+
+/* Hooks */
+.ext-hooks,
+.ext-skills {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.ext-hook,
+.ext-skill {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--color-slate-200);
+  background: var(--color-white, #fff);
+  padding: 9px 12px;
+}
+.dark .ext-hook,
+.dark .ext-skill {
+  border-color: rgb(255 255 255 / 0.07);
+  background: rgb(255 255 255 / 0.025);
+}
+.ext-hook.is-off,
+.ext-skill.is-off {
+  opacity: 0.6;
+}
+.ext-hook.is-busy,
+.ext-skill.is-busy {
+  opacity: 0.7;
+}
+.ext-hook-main,
+.ext-skill-main {
+  min-width: 0;
+  flex: 1;
+}
+.ext-hook-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ext-hook-meta {
+  font-size: 11px;
+  color: var(--color-slate-500);
+}
+.ext-hook-what {
+  margin-top: 4px;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  color: var(--color-slate-700);
+}
+.dark .ext-hook-what {
+  color: var(--color-slate-300);
+}
+.ext-hook-actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 8px;
+}
+
+/* Skills and apps */
+.ext-group {
+  margin: 14px 0 6px;
+  font-size: 11px;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-slate-500);
+}
+.ext-skill-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--color-slate-900);
+}
+.dark .ext-skill-name {
+  color: var(--color-slate-100);
+}
+.ext-skill-id {
+  margin-left: 8px;
+  color: var(--color-slate-500);
+}
+.ext-skill-desc {
+  margin-top: 2px;
+  display: -webkit-box;
+  overflow: hidden;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--color-slate-500);
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Adding an MCP server */
+.ext-add {
+  margin-bottom: 12px;
+}
+.ext-add-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0;
+}
+
+/* A control whose work is running stays focusable (so keyboard focus survives
+   the redraw) and looks unavailable. Presses are ignored by the handlers. */
+.mcp-btn[aria-disabled="true"],
+.mcp-icon-btn[aria-disabled="true"],
+.mcp-switch[aria-disabled="true"] {
+  cursor: progress;
+  opacity: 0.55;
+}

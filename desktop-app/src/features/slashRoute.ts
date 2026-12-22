@@ -10,6 +10,7 @@ import { setMode } from "./mode";
 import { newSession } from "./sessions";
 import { undoLast } from "./undo";
 import { forkSessionById, renameSessionById } from "./sessionActions";
+import { openExtensions } from "./extensions/hub";
 import { openSettings } from "./settings";
 import { loadSkills, parseSkillLine } from "./skills";
 import { startCodexSession } from "../adapters/codex/harness";
@@ -125,7 +126,11 @@ export async function routeSlash(message: string): Promise<"local" | "none" | Ag
       return "local";
     case "mcp":
       clear();
-      openSettings("mcp");
+      openExtensions({ tab: "mcp", scope: "paladin" });
+      return "local";
+    case "plugins":
+      clear();
+      openExtensions({ tab: "plugins" });
       return "local";
     case "tools":
       clear();
@@ -205,6 +210,14 @@ async function routeCodexSlash(parsed: { trimmed: string; name: string; rest: st
   const clear = () => {
     inputEl.value = "";
   };
+  // Codex's plugin manager is the hub's Plugins tab, run through Codex's own
+  // app-server, so the line never goes to the model. (Claude Code has its own
+  // plugin command, which it still gets.)
+  if (name === "plugins" && state.harness === "codex") {
+    clear();
+    openExtensions({ tab: "plugins", scope: "codex" });
+    return "local";
+  }
   switch (name) {
     case "plan":
       setMode("plan");
