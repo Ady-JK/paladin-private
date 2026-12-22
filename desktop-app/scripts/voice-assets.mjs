@@ -22,9 +22,11 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const appDir = path.resolve(here, "..");
 const voiceDir = path.join(appDir, "voice");
 const registry = JSON.parse(await readFile(path.join(here, "voice-models.json"), "utf8"));
-const flags = new Set(process.argv.slice(2));
+const args = process.argv.slice(2);
+const flags = new Set(args);
 const all = flags.has("--all");
 const force = flags.has("--force");
+const only = args.find((arg) => arg.startsWith("--model="))?.slice("--model=".length) ?? "";
 const strict = process.env.PALADIN_VOICE_STRICT === "1" || all;
 
 const RELEASE = registry.release;
@@ -112,14 +114,38 @@ async function ensureWasm() {
   if (archive !== vendored) await rm(archive, { force: true });
 }
 
+// Large models are vendored as <name>.part1..N chunks so no git blob exceeds
+// GitHub's size limits. Reassemble them in order and verify the registry hash
+// before handing the canonical files to the worker.
+async function reassemble(dest, hash) {
+  const chunks = [];
+  for (let i = 1; ; i++) {
+    const part = `${dest}.part${i}`;
+    if (!existsSync(part)) break;
+    chunks.push(await readFile(part));
+  }
+  if (chunks.length === 0) return false;
+  const data = Buffer.concat(chunks);
+  const got = sha256(data);
+  if (hash && got !== hash) throw new Error(`${dest}: checksum mismatch (${got})`);
+  await mkdir(path.dirname(dest), { recursive: true });
+  await writeFile(`${dest}.part`, data);
+  await rename(`${dest}.part`, dest);
+  process.stdout.write(`  ↗ ${path.basename(dest)} (${chunks.length} parts)\n`);
+  return true;
+}
+
 async function ensureModels() {
-  const models = all ? registry.models : registry.models.filter((model) => model.default);
+  const models = (all || only ? registry.models : registry.models.filter((model) => model.default)).filter(
+    (model) => !only || model.id === only,
+  );
   for (const model of models) {
     const dir = path.join(voiceDir, "models", model.id);
     await mkdir(dir, { recursive: true });
     for (const [name, hash] of Object.entries(model.files)) {
       const dest = path.join(dir, name);
       if (!force && existsSync(dest) && (!hash || sha256(await readFile(dest)) === hash)) continue;
+      if (await reassemble(dest, hash)) continue;
       await download(`${model.baseUrl}/${name}`, dest, hash);
     }
     const manifest = {
