@@ -1,0 +1,7 @@
+{
+  "id": "medium-streaming-en",
+  "label": "Moonshine Medium Streaming (English)",
+  "arch": 5,
+  "language": "en",
+  "description": "Highest accuracy; beats Whisper Large-v3 at 245M params (6.7% average WER)."
+}
