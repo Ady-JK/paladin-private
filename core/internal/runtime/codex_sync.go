@@ -134,9 +134,16 @@ func (r *AgentRuntime) syncCodexSession(sessionID, cwd string, ownTurn bool) (bo
 		if st.threadID != h.ThreadID {
 			st.seen = nil
 		}
-		next, seen := reconcileCodexTurns(local, source, st.seen)
+		// Turns from before the thread (a fork's, or what an undo left) are not
+		// the thread's: they stay first, as they are.
+		seeded := min(max(current.Meta.Harness.Seeded, 0), len(local))
+		next, seen := reconcileCodexTurns(local[seeded:], source, st.seen)
+		next = append(append([]transcript.Turn{}, local[:seeded]...), next...)
 		if !reflect.DeepEqual(local, next) {
 			if err := current.ReplaceTurns(next); err != nil {
+				return err
+			}
+			if err := remapTurnSnapshots(current.Dir, local, next); err != nil {
 				return err
 			}
 			changed = true

@@ -37,7 +37,7 @@ type Usage struct {
 	// reports list_cost but no cost. Cost then holds the plan's list
 	// price and EstimatedCost() prefers it. Without this flag a
 	// subscription would report $0 for a million tokens and read as
-	// free, which is what the analytics pages used to show.
+	// free in the analytics views.
 	CostEstimated bool
 }
 

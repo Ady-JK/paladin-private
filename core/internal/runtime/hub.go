@@ -671,6 +671,16 @@ func (h *Hub) runningCanChangeFiles(sessionID string) bool {
 	return false
 }
 
+// runningResume reports whether the session's running turn is one nobody typed
+// (a goal Codex continues by itself, a wake after background work). Such a turn
+// has no snapshot of its own: its edits extend the turn before it.
+func (h *Hub) runningResume(sessionID string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	t := h.active[sessionID]
+	return t != nil && t.info.Resume
+}
+
 // runningChangeMark counts the file-changing tools that have settled in the
 // running turn. It moves whenever the folder may have changed under a cached
 // snapshot, so a snapshot taken at the same mark is still current.

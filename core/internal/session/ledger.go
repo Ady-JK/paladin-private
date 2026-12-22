@@ -199,3 +199,61 @@ func updateLedger(path, sessionID string, apply func(*UsageTotals)) {
 		log.Printf("usage: write ledger %s: %v", path, err)
 	}
 }
+
+// CapModelSpend lowers a model's recorded spend to want, the running total its
+// harness reports for that model. It only ever lowers: a ledger below the
+// harness's figure may simply predate it. Tokens and call counts are left as
+// recorded; the session total and each day's bucket shrink by the same share
+// as the models, since a day does not say which model its spend belongs to.
+// It returns whether anything changed.
+func CapModelSpend(path, sessionID string, want map[string]float64) bool {
+	current, err := ReadLedger(path)
+	if err != nil {
+		return false
+	}
+	capped := false
+	for model, target := range want {
+		if m := current.Models[model]; m != nil && m.SpendUsd() > target*1.02+0.01 {
+			capped = true
+		}
+	}
+	if !capped {
+		return false
+	}
+	updateLedger(path, sessionID, func(t *UsageTotals) {
+		before := t.SpendUsd()
+		after := before
+		for model, target := range want {
+			m := t.Models[model]
+			if m == nil {
+				continue
+			}
+			have := m.SpendUsd()
+			if have <= target*1.02+0.01 || have <= 0 {
+				continue
+			}
+			m.scaleSpend(target / have)
+			after -= have - target
+		}
+		if before <= 0 || after >= before {
+			return
+		}
+		share := max(after, 0) / before
+		t.scaleSpend(share)
+		for _, day := range t.Daily {
+			day.scaleSpend(share)
+		}
+	})
+	return true
+}
+
+// scaleSpend multiplies every dollar figure by f, keeping the three that
+// SpendUsd chooses between consistent with each other.
+func (c *Counters) scaleSpend(f float64) {
+	c.Cost *= f
+	c.ListCost *= f
+	if c.TrackedSpend != nil {
+		v := *c.TrackedSpend * f
+		c.TrackedSpend = &v
+	}
+}

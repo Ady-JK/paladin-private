@@ -2,7 +2,6 @@
 // provider keys the user stored. Everything else is the agent's job — the
 // prompt tells it never to print secrets — so no pattern scan runs over
 // tool output, logs or errors.
-
 package redact
 
 import (

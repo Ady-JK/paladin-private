@@ -164,13 +164,22 @@ func runFakeCodex() {
 			}
 			write(map[string]any{"id": 902, "method": "mcpServer/elicitation/request", "params": params})
 			return
-		case "patch":
+		case "browser":
+			call := map[string]any{"type": "dynamicToolCall", "id": "call-b", "tool": "paladin_browser", "arguments": map[string]any{"action": "screenshot"}, "status": "inProgress"}
+			item(thread, turn, call, "item/started")
+			write(map[string]any{"id": 903, "method": "item/tool/call", "params": map[string]any{"threadId": thread, "turnId": turn, "callId": "call-b",
+				"namespace": nil, "tool": "paladin_browser", "arguments": map[string]any{"action": "screenshot"}}})
+			return // the rest runs when Paladin answers the call
+		case "patch", "patch-hold":
 			changes := []any{
 				map[string]any{"path": "/w/new.txt", "kind": map[string]any{"type": "add"}, "diff": "hello\nworld\n"},
 				map[string]any{"path": "/w/old.txt", "kind": map[string]any{"type": "update"}, "diff": "@@ -1,3 +1,3 @@\n a\n-b\n+B\n c\n@@ -9,2 +9,2 @@\n-x\n+y\n z\n"},
 			}
 			item(thread, turn, map[string]any{"type": "fileChange", "id": "fc-1", "status": "inProgress", "changes": changes}, "item/started")
 			item(thread, turn, map[string]any{"type": "fileChange", "id": "fc-1", "status": "completed", "changes": changes}, "item/completed")
+			if scenario == "patch-hold" {
+				return // the turn keeps running, as a real one does between edits
+			}
 			finish(thread, turn, "completed")
 			return
 		case "usage":
@@ -214,7 +223,8 @@ func runFakeCodex() {
 	sc := bufio.NewScanner(os.Stdin)
 	sc.Buffer(make([]byte, 0, 1<<20), 8<<20)
 	var thread, turn string
-	threads, turnSeq := 0, 0
+	threads, turnSeq, probes := 0, 0, 0
+	bridgedThreads := map[string]bool{} // threads given Paladin's MCP server
 	var goal map[string]any
 	for sc.Scan() {
 		var m struct {
@@ -235,6 +245,27 @@ func runFakeCodex() {
 			body, _ := json.Marshal(m.Result)
 			logf("elicitation=" + string(body))
 			item(thread, turn, map[string]any{"type": "agentMessage", "id": "el", "text": "done"}, "item/completed")
+			finish(thread, turn, "completed")
+			continue
+		}
+		if m.Method == "" && string(m.ID) == "903" { // Paladin's answer to the browser call
+			var kinds []string
+			text := ""
+			items, _ := m.Result["contentItems"].([]any)
+			for _, it := range items {
+				im, _ := it.(map[string]any)
+				kinds = append(kinds, str(im["type"]))
+				if t := str(im["text"]); t != "" {
+					text = t
+				}
+				if url := str(im["imageUrl"]); url != "" && !strings.HasPrefix(url, "data:image/png;base64,") {
+					kinds = append(kinds, "bad-image")
+				}
+			}
+			logf(fmt.Sprintf("browser success=%v items=%s", m.Result["success"], strings.Join(kinds, ",")))
+			item(thread, turn, map[string]any{"type": "dynamicToolCall", "id": "call-b", "tool": "paladin_browser", "arguments": map[string]any{"action": "screenshot"},
+				"status": "completed", "success": m.Result["success"], "contentItems": items}, "item/completed")
+			item(thread, turn, map[string]any{"type": "agentMessage", "id": "mb", "text": "browsed " + text}, "item/completed")
 			finish(thread, turn, "completed")
 			continue
 		}
@@ -295,13 +326,36 @@ func runFakeCodex() {
 		case "account/read":
 			reply(map[string]any{"account": map[string]any{"type": "chatgpt", "email": "me@example.com"}, "requiresOpenaiAuth": true})
 		case "thread/start":
+			if eph, _ := m.Params["ephemeral"].(bool); eph {
+				// Paladin's probe of its MCP server: not one of the session threads.
+				probes++
+				probe := fmt.Sprintf("th-probe-%d", probes)
+				if config, _ := m.Params["config"].(map[string]any); config["mcp_servers.paladin"] != nil {
+					bridgedThreads[probe] = true
+				}
+				logf("probe/start " + probe)
+				reply(map[string]any{"thread": map[string]any{"id": probe}, "model": "fake-luna"})
+				continue
+			}
 			threads++
 			thread = fmt.Sprintf("th-%d", threads)
 			logf("thread/start cwd=" + str(m.Params["cwd"]) + " sandbox=" + str(m.Params["sandbox"]) + " approval=" + str(m.Params["approvalPolicy"]))
+			if tools, _ := m.Params["dynamicTools"].([]any); len(tools) > 0 {
+				var names []string
+				for _, t := range tools {
+					tm, _ := t.(map[string]any)
+					schema, _ := tm["inputSchema"].(map[string]any)
+					names = append(names, str(tm["type"])+":"+str(tm["name"])+":"+str(schema["type"]))
+				}
+				logf("dynamicTools=" + strings.Join(names, ","))
+			}
 			reply(map[string]any{"thread": map[string]any{"id": thread}, "model": firstNonEmpty(str(m.Params["model"]), "fake-default")})
 		case "thread/resume":
 			thread = str(m.Params["threadId"])
-			logf("thread/resume " + thread)
+			config, _ := m.Params["config"].(map[string]any)
+			_, bridged := config["mcp_servers.paladin"]
+			bridgedThreads[thread] = bridged
+			logf("thread/resume " + thread + fmt.Sprintf(" bridged=%v", bridged))
 			reply(map[string]any{})
 		case "turn/start":
 			turnSeq++
@@ -324,8 +378,30 @@ func runFakeCodex() {
 			logf("turn/start thread=" + str(m.Params["threadId"]) + " model=" + str(m.Params["model"]) + " effort=" + str(m.Params["effort"]) + " text=" + strings.ReplaceAll(str(first["text"]), "\n", "\\n") + " items=" + strings.Join(kinds, ",") + " summary=" + str(m.Params["summary"]) + " tier=" + str(m.Params["serviceTier"]))
 			reply(map[string]any{"turn": map[string]any{"id": turn, "status": "inProgress"}})
 			go runTurn(thread, turn)
+		case "thread/inject_items":
+			var said []string
+			items, _ := m.Params["items"].([]any)
+			for _, it := range items {
+				im, _ := it.(map[string]any)
+				parts, _ := im["content"].([]any)
+				for _, part := range parts {
+					pm, _ := part.(map[string]any)
+					said = append(said, str(im["role"])+"/"+str(pm["type"])+":"+strings.ReplaceAll(str(pm["text"]), "\n", " "))
+				}
+			}
+			logf("thread/inject_items thread=" + str(m.Params["threadId"]) + " items=" + strings.Join(said, " | "))
+			if scenario == "inject-fails" || scenario == "fork-fails" {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32601, "message": "unknown method thread/inject_items"}})
+				continue
+			}
+			reply(map[string]any{})
 		case "thread/fork":
-			logf("thread/fork thread=" + str(m.Params["threadId"]) + " last=" + str(m.Params["lastTurnId"]))
+			config, _ := m.Params["config"].(map[string]any)
+			_, bridged := config["mcp_servers.paladin"]
+			logf("thread/fork thread=" + str(m.Params["threadId"]) + " last=" + str(m.Params["lastTurnId"]) + fmt.Sprintf(" bridged=%v", bridged))
+			if bridged {
+				bridgedThreads[fmt.Sprintf("th-%d", threads+1)] = true
+			}
 			if scenario == "fork-fails" {
 				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "session th-1 is busy"}})
 				continue
@@ -343,15 +419,26 @@ func runFakeCodex() {
 			if v := os.Getenv("PALADIN_FAKE_CODEX_SUMMARY"); v != "" {
 				cfg["model_reasoning_summary"] = v
 			}
+			cfg["marketplaces"] = map[string]any{"mine": map[string]any{"source_type": "git", "source": "https://example.com/mine.git"}}
+			cfg["mcp_servers"] = map[string]any{
+				"local": map[string]any{"command": "node", "args": []any{"srv.js", "--x"}},
+				"docs":  map[string]any{"url": "https://docs.example.com/mcp", "enabled": false},
+			}
 			reply(map[string]any{"config": cfg})
 		case "mcpServerStatus/list":
 			logf("mcpServerStatus/list thread=" + str(m.Params["threadId"]) + " detail=" + str(m.Params["detail"]))
-			reply(map[string]any{"data": []any{
+			servers := []any{
 				map[string]any{"name": "codex_apps", "runtimeStatus": "connected", "authStatus": "unsupported", "tools": map[string]any{"a": map[string]any{}, "b": map[string]any{}}},
 				map[string]any{"name": "docs", "runtimeStatus": "authenticationRequired", "authStatus": "notLoggedIn", "tools": map[string]any{}},
 				map[string]any{"name": "bad", "runtimeStatus": "failed", "authStatus": "unknown", "toolsError": "spawn failed", "tools": map[string]any{}},
 				map[string]any{"name": "idle", "runtimeStatus": nil, "authStatus": "bearerToken", "tools": map[string]any{"x": map[string]any{}}},
-			}, "nextCursor": nil})
+			}
+			if bridgedThreads[str(m.Params["threadId"])] {
+				// An organisation's policy can leave a server it did not approve disabled.
+				status := firstNonEmpty(os.Getenv("PALADIN_FAKE_CODEX_MCP"), "connected")
+				servers = append(servers, map[string]any{"name": "paladin", "runtimeStatus": status, "authStatus": "unsupported", "tools": map[string]any{}})
+			}
+			reply(map[string]any{"data": servers, "nextCursor": nil})
 		case "skills/list":
 			logf("skills/list cwds=" + fmt.Sprint(m.Params["cwds"]))
 			reply(map[string]any{"data": []any{map[string]any{"cwd": "/w", "errors": []any{}, "skills": []any{
@@ -458,6 +545,13 @@ func runFakeCodex() {
 				// Codex works on a goal by itself: a turn nobody asked for.
 				go func(thread string) {
 					note("turn/started", map[string]any{"threadId": thread, "turn": map[string]any{"id": "tu-g", "status": "inProgress"}})
+					if scenario == "goal-patch-hold" {
+						// The goal's own turn edits a file and keeps going.
+						changes := []any{map[string]any{"path": "/w/goal.txt", "kind": map[string]any{"type": "add"}, "diff": "goal\n"}}
+						item(thread, "tu-g", map[string]any{"type": "fileChange", "id": "fc-g", "status": "inProgress", "changes": changes}, "item/started")
+						item(thread, "tu-g", map[string]any{"type": "fileChange", "id": "fc-g", "status": "completed", "changes": changes}, "item/completed")
+						return
+					}
 					item(thread, "tu-g", map[string]any{"type": "agentMessage", "id": "gm", "text": "Working on the goal."}, "item/completed")
 					finish(thread, "tu-g", "completed")
 				}(str(m.Params["threadId"]))
@@ -474,10 +568,110 @@ func runFakeCodex() {
 			logf("turn/interrupt")
 			reply(map[string]any{})
 			finish(thread, turn, "interrupted")
+		case "plugin/list":
+			logf("plugin/list kinds=" + fmt.Sprint(m.Params["marketplaceKinds"]))
+			// The workspace catalog needs a ChatGPT sign-in.
+			if kinds, _ := m.Params["marketplaceKinds"].([]any); len(kinds) == 1 && strings.Contains(","+os.Getenv("PALADIN_FAKE_CODEX_PLUGIN_KIND_ERR")+",", ","+fmt.Sprint(kinds[0])+",") {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "chatgpt authentication required for remote plugin catalog"}})
+				continue
+			}
+			plugin := func(id, name, version, local string, installed, enabled bool, extra map[string]any) map[string]any {
+				p := map[string]any{"id": id + "@" + name, "name": id, "version": nilIfEmpty(version), "localVersion": nilIfEmpty(local),
+					"installed": installed, "enabled": enabled, "installPolicy": "AVAILABLE", "authPolicy": "ON_INSTALL", "availability": "AVAILABLE",
+					"source": map[string]any{"type": "local", "path": "/m/" + id}, "keywords": []any{},
+					"interface": map[string]any{"displayName": strings.ToUpper(id[:1]) + id[1:], "shortDescription": "About " + id, "developerName": "Acme",
+						"category": "Productivity", "capabilities": []any{"Read"}, "brandColor": "#2563EB", "logo": "/missing/logo.png"}}
+				for k, v := range extra {
+					p[k] = v
+				}
+				return p
+			}
+			reply(map[string]any{"featuredPluginIds": []any{"chrome@bundled"}, "marketplaceLoadErrors": []any{map[string]any{"marketplacePath": "/broken/marketplace.json", "message": "bad json"}},
+				"marketplaces": []any{
+					map[string]any{"name": "bundled", "path": "/m/bundled/.agents/plugins/marketplace.json", "interface": map[string]any{"displayName": "Bundled"}, "plugins": []any{
+						plugin("chrome", "bundled", "", "", false, false, nil),
+						plugin("docs", "bundled", "2.0", "1.0", true, true, nil),
+						plugin("locked", "bundled", "", "", false, false, map[string]any{"availability": "DISABLED_BY_ADMIN"}),
+						plugin("later", "bundled", "", "", false, false, map[string]any{"installPolicy": "NOT_AVAILABLE"}),
+					}},
+					map[string]any{"name": "mine", "path": "/m/mine/.agents/plugins/marketplace.json", "interface": nil, "plugins": []any{plugin("tool", "mine", "", "", false, false, nil)}},
+				}})
+		case "plugin/installed":
+			logf("plugin/installed")
+			if strings.Contains(","+os.Getenv("PALADIN_FAKE_CODEX_PLUGIN_KIND_ERR")+",", ",installed,") {
+				write(map[string]any{"id": m.ID, "error": map[string]any{"code": -32600, "message": "installed list failed"}})
+				continue
+			}
+			remote := func(id, market string) map[string]any {
+				return map[string]any{"id": id + "@" + market, "name": id, "installed": true, "enabled": true, "installPolicy": "INSTALLED_BY_DEFAULT",
+					"authPolicy": "ON_USE", "availability": "AVAILABLE", "source": map[string]any{"type": "remote"}, "keywords": []any{},
+					"interface": map[string]any{"displayName": strings.ToUpper(id[:1]) + id[1:], "shortDescription": "Remote " + id}}
+			}
+			reply(map[string]any{"marketplaces": []any{
+				map[string]any{"name": "openai-curated-remote", "path": nil, "interface": map[string]any{"displayName": "OpenAI Curated Remote"}, "plugins": []any{remote("teams", "openai-curated-remote")}},
+				// docs is also in the bundled list: it must not appear twice.
+				map[string]any{"name": "bundled", "path": "/m/bundled/.agents/plugins/marketplace.json", "plugins": []any{remote("docs", "bundled")}},
+			}})
+		case "plugin/read":
+			logf("plugin/read " + str(m.Params["pluginName"]) + " path=" + str(m.Params["marketplacePath"]))
+			reply(map[string]any{"plugin": map[string]any{"marketplaceName": "bundled", "description": "Reads docs",
+				"summary": map[string]any{"id": "docs@bundled", "name": "docs", "installed": true, "enabled": true, "interface": map[string]any{"displayName": "Docs", "longDescription": "A long description"}},
+				"skills":  []any{map[string]any{"name": "docs:read", "description": "Read", "enabled": true}},
+				"hooks":   []any{map[string]any{"key": "docs@bundled:hooks.json:pre_tool_use:0:0", "eventName": "preToolUse"}},
+				"apps":    []any{map[string]any{"id": "a1", "name": "Drive"}}, "mcpServers": []any{"docs-srv"}}})
+		case "plugin/install":
+			logf("plugin/install " + str(m.Params["pluginName"]) + " path=" + str(m.Params["marketplacePath"]))
+			reply(map[string]any{"authPolicy": "ON_INSTALL", "appsNeedingAuth": []any{map[string]any{"id": "a1", "name": "Drive", "installUrl": "https://example.com/auth"}}})
+		case "plugin/uninstall":
+			logf("plugin/uninstall " + str(m.Params["pluginId"]))
+			reply(map[string]any{})
+		case "marketplace/add":
+			logf("marketplace/add " + str(m.Params["source"]) + " ref=" + str(m.Params["refName"]))
+			reply(map[string]any{"marketplaceName": "added", "alreadyAdded": false, "installedRoot": "/m/added"})
+		case "marketplace/remove":
+			logf("marketplace/remove " + str(m.Params["marketplaceName"]))
+			reply(map[string]any{"marketplaceName": str(m.Params["marketplaceName"])})
+		case "marketplace/upgrade":
+			logf("marketplace/upgrade " + str(m.Params["marketplaceName"]))
+			reply(map[string]any{"selectedMarketplaces": []any{"mine"}, "upgradedRoots": []any{"/m/mine"},
+				"errors": []any{map[string]any{"marketplaceName": "other", "message": "not a git marketplace"}}})
+		case "hooks/list":
+			logf("hooks/list cwds=" + fmt.Sprint(m.Params["cwds"]))
+			reply(map[string]any{"data": []any{map[string]any{"cwd": "/w", "warnings": []any{"a warning"}, "errors": []any{},
+				"hooks": []any{
+					map[string]any{"key": "k1", "eventName": "preToolUse", "handlerType": "command", "command": "echo hi", "matcher": "Bash", "timeoutSec": 600,
+						"source": "plugin", "pluginId": "docs@bundled", "sourcePath": "/p/hooks.json", "enabled": true, "isManaged": false, "trustStatus": "untrusted", "currentHash": "sha256:a/sha256:b"},
+					map[string]any{"key": "k2", "eventName": "stop", "handlerType": "mcpTool", "server": "docs", "tool": "notify", "source": "user", "enabled": false, "isManaged": true, "trustStatus": "managed"},
+				}}}})
+		case "config/value/write":
+			body, _ := json.Marshal(m.Params["value"])
+			logf("config/value/write " + str(m.Params["keyPath"]) + " " + string(body) + " " + str(m.Params["mergeStrategy"]))
+			reply(map[string]any{"status": "ok", "version": "v1", "filePath": "/h/.codex/config.toml"})
+		case "config/mcpServer/reload":
+			logf("config/mcpServer/reload")
+			reply(map[string]any{})
+		case "mcpServer/oauth/login":
+			logf("mcpServer/oauth/login " + str(m.Params["name"]))
+			reply(map[string]any{"authorizationUrl": "https://auth.example.com/login?id=1"})
+		case "skills/config/write":
+			logf("skills/config/write name=" + str(m.Params["name"]) + " path=" + str(m.Params["path"]) + " enabled=" + fmt.Sprint(m.Params["enabled"]))
+			reply(map[string]any{"effectiveEnabled": m.Params["enabled"]})
+		case "app/installed":
+			reply(map[string]any{"apps": []any{
+				map[string]any{"id": "connector_b", "runtimeName": "Zeta", "enabled": true, "callable": true},
+				map[string]any{"id": "connector_a", "runtimeName": "alpha", "enabled": false, "callable": false},
+			}})
 		default:
 			reply(map[string]any{})
 		}
 	}
+}
+
+func nilIfEmpty(s string) any {
+	if s == "" {
+		return nil
+	}
+	return s
 }
 
 func str(v any) string {

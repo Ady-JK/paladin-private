@@ -106,6 +106,11 @@ type codexRun struct {
 	turnID    string
 	emit      func(agent.ChatChunk)
 	ctx       context.Context
+	// workspace, plan and toolOverrides are what Paladin's browser tool needs
+	// to run a call for Codex under the session's own rules.
+	workspace     string
+	plan          bool
+	toolOverrides map[string]bool
 
 	records   []transcript.Message
 	text      strings.Builder
@@ -180,8 +185,11 @@ func (r *AgentRuntime) runCodexTurn(ctx context.Context, sess transcript.Session
 
 	run := &codexRun{r: r, sessionID: req.SessionID, usagePath: sess.UsagePath(), dir: sess.Dir, planRow: -1, model: model, ctx: ctx,
 		emit:          func(chunk agent.ChatChunk) { tx <- chunk },
-		manualCompact: cmd.name == "compact",
-		streamed:      map[string]int{}, summary: map[string]int64{}, tools: map[string]*codexTool{}, approvals: map[string]int{}}
+		manualCompact: cmd.name == "compact", workspace: workspace, plan: req.Mode == "plan",
+		streamed: map[string]int{}, summary: map[string]int64{}, tools: map[string]*codexTool{}, approvals: map[string]int{}}
+	if sess.Meta.Tools != nil {
+		run.toolOverrides = sess.Meta.Tools.Overrides
+	}
 	runErr := r.driveCodexTurn(ctx, run, &sess, req, cmd, model, workspace, preset, history)
 	// The turn used some of the plan, so the usage view should show it.
 	r.refreshCodexLimits(run.client)
@@ -247,8 +255,8 @@ func (r *AgentRuntime) driveCodexTurn(ctx context.Context, run *codexRun, sess *
 	if !ok {
 		return errors.New("codex's managed settings allow none of the permission modes Paladin uses")
 	}
-	threadParams := codex.ThreadParams{Cwd: workspace, Model: model, ApprovalPolicy: choice.Approval, Sandbox: choice.Sandbox}
-	th, fresh, err := r.codexThreadFor(cctx, sess, workspace, threadParams)
+	threadParams := codex.ThreadParams{Cwd: workspace, Model: model, ApprovalPolicy: choice.Approval, Sandbox: choice.Sandbox, DynamicTools: r.codexDynamicTools()}
+	th, fresh, err := r.codexThreadFor(cctx, sess, workspace, threadParams, !req.Resume)
 	if err != nil {
 		return err
 	}
@@ -263,7 +271,7 @@ func (r *AgentRuntime) driveCodexTurn(ctx context.Context, run *codexRun, sess *
 			return nil
 		})
 	}
-	if err := th.acquire(); err != nil {
+	if err := th.acquire(run); err != nil {
 		return err
 	}
 	defer th.release()
@@ -481,6 +489,8 @@ func (c *codexRun) request(m codex.Inbound, p codex.Raw) error {
 		})
 	case "item/tool/requestUserInput":
 		return c.askQuestions(m, p)
+	case "item/tool/call":
+		return c.dynamicTool(m, p)
 	case "mcpServer/elicitation/request":
 		return c.elicitation(m, p)
 	}

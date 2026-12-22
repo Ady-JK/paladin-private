@@ -1,6 +1,6 @@
 // jobs.go keeps the runtime's view of shell commands: which ones are
 // still running, the notices they send, and waking an idle session for
-// them. Undo is per turn now, so a job no longer takes its own snapshot.
+// them. Undo is per turn, so a job does not take its own snapshot.
 
 package runtime
 

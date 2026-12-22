@@ -105,6 +105,7 @@ func (r *AgentRuntime) ShutdownTurns(timeout time.Duration) {
 	codexThreads := r.codexThreadsClose()
 	r.codex.Close()
 	awaitCodexWatchers(codexThreads)
+	r.closeBrowserBridge()
 	r.closeClaudeThreads()
 	r.lsp.Close()
 	r.editorLsp.Close()

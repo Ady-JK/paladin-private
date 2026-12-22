@@ -1,6 +1,9 @@
 package runtime
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -793,8 +796,9 @@ func TestUndoToTheStartRevertsEveryCodexTurn(t *testing.T) {
 	}
 }
 
-// If Codex cannot revert (a thread with legacy history), the undo still happens
-// and the next message starts a new thread told what was said so far.
+// If Codex cannot revert (a thread with legacy history, or turns from before a
+// seeded thread), the undo still happens and the next message starts a new
+// thread given what was said so far.
 func TestUndoFallsBackToAFreshThreadWhenCodexCannotRevert(t *testing.T) {
 	rt, _, fake := codexRuntime(t, "revert-fails")
 	id, cwd := openCodex(t, rt)
@@ -809,10 +813,11 @@ func TestUndoFallsBackToAFreshThreadWhenCodexCannotRevert(t *testing.T) {
 	}
 	<-submitCodex(t, rt, id, cwd, "again")
 	log := fakeLog(t, fake)
-	if strings.Count(log, "thread/start") != 2 || !strings.Contains(log, "The conversation so far") || !strings.Contains(log, "User: first") {
+	if strings.Count(log, "thread/start") != 2 || !strings.Contains(log, "thread/inject_items thread=th-2") || !strings.Contains(log, "user/input_text:first") ||
+		!strings.Contains(log, "turn/start thread=th-2 model=fake-luna effort= text=again ") {
 		t.Fatalf("the new thread should be seeded from the kept history:\n%s", log)
 	}
-	if strings.Contains(log, "User: second") {
+	if strings.Contains(log, "user/input_text:second") {
 		t.Fatalf("the undone message must not come back:\n%s", log)
 	}
 }
@@ -842,7 +847,12 @@ func TestCodexRewindTargetFindsTheFirstTurnToDrop(t *testing.T) {
 // Forking a Codex session forks its Codex thread at the same point (Codex keeps
 // the turns' own history), instead of starting a thread and retelling the
 // conversation as text.
-func TestForkedCodexSessionForksTheCodexThread(t *testing.T) {
+// Where Codex will not run Paladin's MCP server (an organisation's policy), a
+// forked Codex chat gets a thread of its own that has the browser tool: Codex's
+// own fork would start one with no host tools. The thread is told the
+// conversation so far as earlier messages, so the user's text stays untouched.
+func TestForkedCodexSessionStartsASeededThreadWhenCodexWillNotRunTheBridge(t *testing.T) {
+	t.Setenv("PALADIN_FAKE_CODEX_MCP", "disabled")
 	rt, _, fake := codexRuntime(t, "chat")
 	id, cwd := openCodex(t, rt)
 	<-submitCodex(t, rt, id, cwd, "first")
@@ -853,21 +863,91 @@ func TestForkedCodexSessionForksTheCodexThread(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The fork's thread is made when it is first used, not when it is created.
-	if strings.Contains(fakeLog(t, fake), "thread/fork") {
+	if strings.Count(fakeLog(t, fake), "thread/start") != 1 {
 		t.Fatal("the fork should be lazy")
 	}
 	<-submitCodex(t, rt, info.SessionID, cwd, "and then?")
 	log := fakeLog(t, fake)
-	if !strings.Contains(log, "thread/fork thread=th-1 last=tu-2") {
-		t.Fatalf("Codex should fork the source thread through its last turn:\n%s", log)
+	if strings.Contains(log, "thread/fork") || strings.Count(log, "dynamicTools=function:paladin_browser:object") != 2 {
+		t.Fatalf("the fork starts a thread with the browser rather than forking:\n%s", log)
 	}
-	if strings.Count(log, "thread/start") != 1 || !strings.Contains(log, "turn/start thread=th-2 model=fake-luna effort= text=and then?") {
-		t.Fatalf("the fork continues on the forked thread, with its own text untouched:\n%s", log)
+	if !strings.Contains(log, "thread/inject_items thread=th-2 items=user/input_text:The messages below are this conversation so far") ||
+		!strings.Contains(log, "user/input_text:first | assistant/output_text:Looking now.") || !strings.Contains(log, "user/input_text:second") {
+		t.Fatalf("the new thread is told the conversation so far:\n%s", log)
+	}
+	if !strings.Contains(log, "turn/start thread=th-2 model=fake-luna effort= text=and then? ") {
+		t.Fatalf("the fork continues on its thread, with its own text untouched:\n%s", log)
+	}
+	sess, _ := rt.transcripts.Load(cwd, info.SessionID)
+	if h := sess.Meta.Harness; h.ThreadID != "th-2" || h.Seeded != 2 || len(h.Tools) != 1 || h.Tools[0] != "paladin_browser" {
+		t.Fatalf("fork harness %+v", h)
 	}
 	// The source keeps its own thread.
 	<-submitCodex(t, rt, id, cwd, "source again")
 	if log := fakeLog(t, fake); !strings.Contains(log, "turn/start thread=th-1 model=fake-luna effort= text=source again") {
 		t.Fatalf("the source thread is untouched:\n%s", log)
+	}
+}
+
+// A seeded fork's copied turns are not its thread's turns: reading the thread
+// back keeps them first, in order, and adds what the thread itself has.
+func TestSeededCodexForkKeepsItsCopiedTurnsFirst(t *testing.T) {
+	// The fake reads this when Paladin lists a thread's turns; it is written below.
+	history := filepath.Join(t.TempDir(), "history.json")
+	t.Setenv("PALADIN_FAKE_CODEX_HISTORY", history)
+	t.Setenv("PALADIN_FAKE_CODEX_MCP", "disabled")
+	rt, _, _ := codexRuntime(t, "chat")
+	id, cwd := openCodex(t, rt)
+	<-submitCodex(t, rt, id, cwd, "first")
+	info, err := rt.ForkSession(id, cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-submitCodex(t, rt, info.SessionID, cwd, "and then?")
+	turns := map[string][]any{"th-2": {map[string]any{"id": "tu-2", "status": "completed", "items": []any{
+		map[string]any{"type": "userMessage", "id": "u", "content": []any{map[string]any{"type": "text", "text": "and then?"}}},
+		map[string]any{"type": "agentMessage", "id": "m", "text": "Done."}}}}}
+	data, _ := json.Marshal(turns)
+	if err := os.WriteFile(history, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rt.syncCodexSession(info.SessionID, cwd, false); err != nil {
+		t.Fatal(err)
+	}
+	hist, err := rt.SessionHistory(info.SessionID, cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var users []string
+	for _, m := range hist {
+		if m.Role == "user" {
+			users = append(users, m.Content)
+		}
+	}
+	if strings.Join(users, ",") != "first,and then?" {
+		t.Fatalf("user rows %q", users)
+	}
+}
+
+// Where Codex runs Paladin's MCP server, a fork is Codex's own fork, which
+// keeps everything the model saw, and gets the browser through the bridge.
+func TestForkedCodexSessionForksNativelyWhenCodexRunsTheBridge(t *testing.T) {
+	rt, _, fake := codexRuntime(t, "chat")
+	id, cwd := openCodex(t, rt)
+	<-submitCodex(t, rt, id, cwd, "first")
+	info, err := rt.ForkSession(id, cwd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-submitCodex(t, rt, info.SessionID, cwd, "next")
+	log := fakeLog(t, fake)
+	if !strings.Contains(log, "probe/start") || !strings.Contains(log, "thread/fork thread=th-1 last=tu-1 bridged=true") ||
+		strings.Contains(log, "thread/inject_items") || strings.Contains(log, "The conversation so far") {
+		t.Fatalf("the fork should be Codex's own, with the bridge:\n%s", log)
+	}
+	sess, _ := rt.transcripts.Load(cwd, info.SessionID)
+	if h := sess.Meta.Harness; h.Seeded != 0 || len(h.Tools) != 0 {
+		t.Fatalf("a native fork keeps its turns' ids and has no dynamic tool: %+v", h)
 	}
 }
 
@@ -976,7 +1056,8 @@ func TestImportingACodexThreadKeepsItsHistoryAndThread(t *testing.T) {
 	// The next message continues the very thread.
 	<-submitCodex(t, rt, opened.SessionID, cwd, "one more thing")
 	log := fakeLog(t, fake)
-	if strings.Count(log, "thread/start") != 0 || !strings.Contains(log, "thread/resume th-old") || !strings.Contains(log, "turn/start thread=th-old model=fake-luna effort= text=one more thing") {
+	// It was started elsewhere, without Paladin's browser: it gets it through the bridge.
+	if strings.Count(log, "thread/start") != 0 || !strings.Contains(log, "thread/resume th-old bridged=true") || !strings.Contains(log, "turn/start thread=th-old model=fake-luna effort= text=one more thing") {
 		t.Fatalf("the session should resume the Codex thread:\n%s", log)
 	}
 }
@@ -1359,5 +1440,55 @@ func TestShutdownWaitsForCodexThreadWatchers(t *testing.T) {
 	case <-th.watched:
 	default:
 		t.Fatal("ShutdownTurns returned while the Codex thread's watcher was still running")
+	}
+}
+
+// A thread Paladin started keeps its browser tool in Codex, so resuming it
+// after a restart needs no bridge.
+func TestCodexThreadWithTheBrowserResumesWithoutTheBridge(t *testing.T) {
+	rt, _, fake := codexRuntime(t, "chat")
+	id, cwd := openCodex(t, rt)
+	<-submitCodex(t, rt, id, cwd, "first")
+	rt.forgetCodexThread(id)
+	rt.codex.Close() // as a restarted app-server, which must load the thread again
+	<-submitCodex(t, rt, id, cwd, "again")
+	if log := fakeLog(t, fake); !strings.Contains(log, "thread/resume th-1 bridged=false") {
+		t.Fatalf("a thread with the dynamic tool resumes as it is:\n%s", log)
+	}
+}
+
+// A thread from before Paladin offered the browser (here, one imported from the
+// Codex app) keeps its thread through the bridge where Codex runs it; where it
+// will not, the next message moves the session to a new thread that has the
+// browser and is given the conversation so far.
+func TestOldCodexThreadMovesWhenCodexWillNotRunTheBridge(t *testing.T) {
+	t.Setenv("PALADIN_FAKE_CODEX_MCP", "disabled")
+	rt, _, fake := codexRuntime(t, "chat")
+	cwd := t.TempDir()
+	t.Setenv("PALADIN_FAKE_CODEX_CWD", cwd)
+	opened, err := rt.ImportCodexThread("th-old", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-submitCodex(t, rt, opened.SessionID, cwd, "one more thing")
+	log := fakeLog(t, fake)
+	if strings.Contains(log, "thread/resume th-old") || !strings.Contains(log, "dynamicTools=function:paladin_browser:object") ||
+		!strings.Contains(log, "thread/inject_items thread=th-1 items=") || !strings.Contains(log, "user/input_text:Fix the bug") ||
+		!strings.Contains(log, "turn/start thread=th-1 model=fake-luna effort= text=one more thing ") {
+		t.Fatalf("the session should move to a seeded thread with the browser:\n%s", log)
+	}
+	sess, _ := rt.transcripts.Load(cwd, opened.SessionID)
+	if h := sess.Meta.Harness; h.ThreadID != "th-1" || h.Seeded != 2 || len(h.Tools) != 1 {
+		t.Fatalf("moved harness %+v", h)
+	}
+	hist, _ := rt.SessionHistory(opened.SessionID, cwd)
+	var users []string
+	for _, m := range hist {
+		if m.Role == "user" {
+			users = append(users, m.Content)
+		}
+	}
+	if strings.Join(users, ",") != "Fix the bug,Thanks,one more thing" {
+		t.Fatalf("the imported turns stay first: %q", users)
 	}
 }

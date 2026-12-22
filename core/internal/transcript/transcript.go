@@ -135,6 +135,13 @@ type Harness struct {
 	// ForkOf is set on a forked session whose harness thread is not made yet:
 	// the first turn forks this thread through this turn.
 	ForkOf *HarnessFork `json:"forkOf,omitempty"`
+	// Tools are the tools Paladin hosts that the harness keeps with the thread
+	// (Codex's dynamic tools, given only when a thread starts).
+	Tools []string `json:"tools,omitempty"`
+	// Seeded is how many of the session's turns came before its thread: Paladin
+	// gave them to the new thread as earlier conversation (a fork, or a thread
+	// started after an undo), so they are not the thread's own turns.
+	Seeded int `json:"seeded,omitempty"`
 }
 
 // HarnessFork names the harness thread and turn a forked session continues from.

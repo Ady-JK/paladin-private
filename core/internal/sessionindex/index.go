@@ -1,11 +1,9 @@
 // Package sessionindex is the full-text index behind the session_search
 // tool.
 //
-// The original recall path loaded every transcript in a folder and
-// substring-matched them in Go without ranking. This package keeps a SQLite FTS5 index
-// under the data dir instead — modernc.org/sqlite is pure Go, so
-// CGO_ENABLED=0 still holds — and answers a query with BM25 ranking and
-// snippets.
+// It keeps a SQLite FTS5 index under the data dir and answers a query with
+// BM25 ranking and snippets. The driver, modernc.org/sqlite, is pure Go, so
+// CGO_ENABLED=0 builds keep working.
 //
 // The index is a cache, never the source of truth: transcripts on disk
 // stay authoritative, the index is rebuilt from them when it is missing or

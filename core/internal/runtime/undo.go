@@ -1,6 +1,8 @@
-// undo.go records one workspace snapshot at the start of each user turn
-// and restores it on revert. A separate per-session recovery snapshot
-// preserves the state immediately before the most recent revert.
+// undo.go restores a session's workspace to a turn's snapshot on revert.
+// Each user turn records a start snapshot (recordTurnSnapshot), and a
+// completed turn that can change files records an end snapshot
+// (finishTurnSnapshot, undo_retention.go). A separate per-session recovery
+// snapshot keeps the state from before the most recent revert.
 
 package runtime
 

@@ -219,8 +219,8 @@ func turnCallIDs(msgs []transcript.Message, turns []TurnSnapshot) map[int][]stri
 // liveTreeTTL bounds how long a working-folder snapshot is reused while a turn
 // runs. Every change-list and per-file diff request needs the folder as it is
 // now, and a snapshot walks the whole tree and writes a commit. A busy turn
-// used to take one per request, so opening a diff queued behind the live
-// counters' dozens of them.
+// shares one snapshot per TTL across requests; a snapshot per request would
+// make a diff opened during a turn queue behind many of them.
 const liveTreeTTL = 2 * time.Second
 
 type liveTree struct {
@@ -268,6 +268,7 @@ func (r *AgentRuntime) SessionChanges(sessionID, cwd string) (SessionChangesView
 	}
 	callIDs := turnCallIDs(msgs, turns)
 	mutating := turnCanChangeFiles(msgs, turns)
+	resuming := r.hub.runningResume(sessionID)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	var current string
@@ -282,6 +283,9 @@ func (r *AgentRuntime) SessionChanges(sessionID, cwd string) (SessionChangesView
 			continue
 		}
 		to := ts.After
+		if i == len(turns)-1 && resuming {
+			to = "" // a turn nobody typed is extending this one: its end is now
+		}
 		if to == "" && i+1 < len(turns) {
 			to = turns[i+1].Tree
 		}
@@ -348,6 +352,7 @@ func (r *AgentRuntime) SessionDiff(sessionID, cwd string, turn int, path string)
 	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
 	defer cancel()
 	mutating := turnCanChangeFiles(msgs, turns)
+	resuming := r.hub.runningResume(sessionID)
 	var from, to, current string
 	for i, ts := range turns {
 		if !mutating[ts.Turn] && !(i == len(turns)-1 && r.hub.runningCanChangeFiles(sessionID)) {
@@ -357,6 +362,9 @@ func (r *AgentRuntime) SessionDiff(sessionID, cwd string, turn int, path string)
 			continue
 		}
 		end := ts.After
+		if i == len(turns)-1 && resuming {
+			end = ""
+		}
 		if end == "" && i+1 < len(turns) {
 			end = turns[i+1].Tree
 		}

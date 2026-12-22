@@ -9,8 +9,10 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -83,6 +85,41 @@ func (r *AgentRuntime) finishTurnSnapshot(sess transcript.Session, workspace str
 			log.Printf("changes: save completed turn: %v", err)
 		}
 		return
+	}
+}
+
+// extendTurnSnapshot ends the latest recorded turn at the folder as it is now,
+// after a turn nobody typed (a goal Codex continues by itself, a wake after
+// background work) changed files. Those turns record no snapshot of their own,
+// so without this their edits would belong to no turn: absent from its card and
+// out of reach of its undo.
+func (r *AgentRuntime) extendTurnSnapshot(sess transcript.Session, workspace string) {
+	defer r.undo.lock(sess.Meta.SessionID)()
+	if !r.hub.runningCanChangeFiles(sess.Meta.SessionID) {
+		return
+	}
+	repo := r.snapRepo(workspace)
+	if repo == nil {
+		return
+	}
+	list, err := readAllTurnSnapshots(sess.Dir)
+	if err != nil || len(list) == 0 {
+		return
+	}
+	last := len(list) - 1
+	if list[last].After == "" {
+		return // still open: its own finish will record the end
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), snapTimeout)
+	tree, err := repo.Snapshot(ctx)
+	cancel()
+	if err != nil {
+		log.Printf("changes: snapshot continued turn: %v", err)
+		return
+	}
+	list[last].After = tree
+	if err := writeTurnSnapshots(sess.Dir, list); err != nil {
+		log.Printf("changes: save continued turn: %v", err)
 	}
 }
 
@@ -211,6 +248,14 @@ func (h undoHistory) revertTargetIndex(index int) int {
 }
 
 func readAllTurnSnapshots(dir string) ([]TurnSnapshot, error) {
+	out, err := readRawTurnSnapshots(dir)
+	return liveTurnSnapshots(out), err
+}
+
+// readRawTurnSnapshots reads every saved snapshot, including ones whose number no
+// longer fits the history. Only the remap after a history replacement wants
+// those: it can still tell which turn they belong to by when they were taken.
+func readRawTurnSnapshots(dir string) ([]TurnSnapshot, error) {
 	f, err := os.Open(filepath.Join(dir, turnsFile))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -229,8 +274,31 @@ func readAllTurnSnapshots(dir string) ([]TurnSnapshot, error) {
 			out = append(out, e)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Turn < out[j].Turn })
 	return out, sc.Err()
+}
+
+// liveTurnSnapshots drops snapshots whose turn no longer exists, and orders the
+// rest by turn. A turn is numbered by the history length when it started, so
+// numbers only grow while history only grows. When a compaction or a rebuild
+// from the harness's own log shortens history, the next turn gets a smaller
+// number than snapshots recorded before it. Those older entries then point past
+// the end of the conversation: sorted by number, one of them would read as the
+// newest turn, and the running turn's changes would be reported as its. Time
+// decides which entry wins: each is kept only if its number is below every
+// newer one's.
+func liveTurnSnapshots(list []TurnSnapshot) []TurnSnapshot {
+	byTime := slices.Clone(list)
+	sort.SliceStable(byTime, func(i, j int) bool { return byTime[i].At.After(byTime[j].At) })
+	out := make([]TurnSnapshot, 0, len(byTime))
+	floor := math.MaxInt
+	for _, t := range byTime {
+		if t.Turn < floor {
+			out = append(out, t)
+			floor = t.Turn
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Turn < out[j].Turn })
+	return out
 }
 
 func readTurnSnapshots(dir string) ([]TurnSnapshot, error) {

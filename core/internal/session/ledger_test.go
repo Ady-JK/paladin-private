@@ -92,3 +92,35 @@ func TestRecordCallWritesAtomically(t *testing.T) {
 		t.Fatalf("ledger mode: %v %v", st.Mode(), err)
 	}
 }
+
+func TestCapModelSpendLowersOnlyWhatTheHarnessSaysItSpent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "usage.json")
+	for range 4 { // a harness total re-added on every restart
+		RecordCall(path, "s1", "big", Counters{PromptTokens: 10, ListCost: 10, HasCost: true, CostEstimated: true})
+		RecordCall(path, "s1", "small", Counters{PromptTokens: 10, ListCost: 1, HasCost: true, CostEstimated: true})
+	}
+	if !CapModelSpend(path, "s1", map[string]float64{"big": 10, "small": 4}) {
+		t.Fatal("an inflated ledger was left alone")
+	}
+	got, err := ReadLedger(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !closeTo(got.Models["big"].SpendUsd(), 10) || !closeTo(got.Models["small"].SpendUsd(), 4) {
+		t.Fatalf("models big=%v small=%v", got.Models["big"].SpendUsd(), got.Models["small"].SpendUsd())
+	}
+	if !closeTo(got.SpendUsd(), 14) {
+		t.Fatalf("session spend %v, want 14", got.SpendUsd())
+	}
+	var day float64
+	for _, d := range got.Daily {
+		day += d.SpendUsd()
+	}
+	if !closeTo(day, 14) || got.Calls != 8 || got.PromptTokens != 80 {
+		t.Fatalf("daily %v calls %d prompt %d: tokens and calls must stay", day, got.Calls, got.PromptTokens)
+	}
+	// Already right, or below what the harness reports: nothing moves.
+	if CapModelSpend(path, "s1", map[string]float64{"big": 10, "small": 4}) || CapModelSpend(path, "s1", map[string]float64{"big": 50}) {
+		t.Fatal("a correct ledger was rewritten")
+	}
+}

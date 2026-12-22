@@ -27,6 +27,7 @@ func (r *AgentRuntime) SessionUsage(sessionID, cwd string) (session.SessionUsage
 	if err != nil {
 		return session.SessionUsage{}, err
 	}
+	r.repairClaudeSpend(sess)
 	totals, model := readUsage(sess)
 	window, known := r.windowOf(sess, model)
 	view := totals.View(sess.Meta.SessionID, window, known, r.windowResolver(sess))
@@ -76,6 +77,22 @@ func firstModel(override, session *string) *string {
 	return session
 }
 
+// repairClaudeSpend lowers a Claude session's recorded spend to the CLI's own
+// running cost when earlier restarts billed its history more than once. The
+// same repair runs when the conversation resumes; doing it on read as well
+// means the figure is right as soon as the session is shown, not at its next
+// message. A running turn is skipped: it records its calls before it saves the
+// checkpoint, so a read between the two would trim spend that is really new.
+func (r *AgentRuntime) repairClaudeSpend(sess transcript.Session) {
+	h := sess.Meta.Harness
+	if h == nil || h.Name != HarnessClaude || h.ThreadID == "" || r.hub.Running(sess.Meta.SessionID) {
+		return
+	}
+	if cp, ok := readClaudeCost(sess.Dir, h.ThreadID); ok {
+		session.CapModelSpend(sess.UsagePath(), sess.Meta.SessionID, cp.Models)
+	}
+}
+
 // readUsage loads a session's usage.json (zero totals when missing)
 // and the model it is billed under: the usage file's, else the
 // session's.
@@ -117,6 +134,7 @@ func (r *AgentRuntime) OverallUsage(cwd string, limit int) (session.OverallUsage
 		if err != nil {
 			continue
 		}
+		r.repairClaudeSpend(sess)
 		totals, model := readUsage(sess)
 		if totals.Calls == 0 && totals.TotalTokens == 0 {
 			continue

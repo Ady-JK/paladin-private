@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"sync"
 	"time"
 
 	"github.com/Ady-JK/paladin/core/internal/agent"
 	"github.com/Ady-JK/paladin/core/internal/codex"
+	"github.com/Ady-JK/paladin/core/internal/harness/codexadapter"
 	"github.com/Ady-JK/paladin/core/internal/transcript"
 )
 
@@ -39,18 +41,29 @@ type codexThread struct {
 	storeCwd string
 	bg       bgState
 
-	mu       sync.Mutex
-	owned    bool // a turn is reading sub
-	adopting bool // an adopting turn is queued and has not started reading
-	adoptGen int  // counts adoptions, so a late finish cannot clear a newer one
-	kick     chan struct{}
-	watched  chan struct{} // closed when watch returns; nil for a thread with no watcher
+	mu    sync.Mutex
+	owned bool // a turn is reading sub
+	// run is the turn reading sub. A browser call relayed through the bridge
+	// runs inside it: runCtx ends when it releases the thread, and release
+	// waits for runCalls, so no call outlives its turn.
+	run       *codexRun
+	runCtx    context.Context
+	runCancel context.CancelFunc
+	runCalls  sync.WaitGroup
+	adopting  bool // an adopting turn is queued and has not started reading
+	adoptGen  int  // counts adoptions, so a late finish cannot clear a newer one
+	kick      chan struct{}
+	watched   chan struct{} // closed when watch returns; nil for a thread with no watcher
 }
 
 // codexThreadFor returns the session's live thread, starting or resuming it on
 // the shared app-server when this process has none yet. fresh reports a thread
 // that was just started for a session that may already have history (a fork).
-func (r *AgentRuntime) codexThreadFor(ctx context.Context, sess *transcript.Session, workspace string, params codex.ThreadParams) (th *codexThread, fresh bool, err error) {
+//
+// move lets a thread that lacks Paladin's browser, where Codex will not run
+// Paladin's MCP server, give way to a new thread that has it (a turn the user
+// sent may; an undo or a turn Codex started itself must not).
+func (r *AgentRuntime) codexThreadFor(ctx context.Context, sess *transcript.Session, workspace string, params codex.ThreadParams, move bool) (th *codexThread, fresh bool, err error) {
 	client, err := r.codex.Client(ctx)
 	if err != nil {
 		return nil, false, err
@@ -70,30 +83,38 @@ func (r *AgentRuntime) codexThreadFor(ctx context.Context, sess *transcript.Sess
 		old.sub.Close()
 		r.forgetCodexThreadEntry(id, old)
 	}
-	if threadID == "" {
-		// A fork continues from its source's thread when Codex can fork it;
-		// otherwise it starts a thread that is told the conversation.
-		if fork := forkSource(sess); fork != nil {
-			if threadID, err = client.ForkThread(ctx, fork.ThreadID, fork.LastTurn, params); err != nil {
-				log.Printf("codex: forking %s for %s: %v; starting a new thread instead", fork.ThreadID, id, err)
-				threadID = ""
-			}
+	var hosted []string
+	var seeded int
+	// A thread Codex started without Paladin's browser (before Paladin offered
+	// it, or in another client) gets it through the bridge, which keeps the
+	// thread; where Codex will not run the bridge's server, the session moves to
+	// a new thread that has the browser.
+	lacks := threadID != "" && r.browser != nil && !slices.Contains(sess.Meta.Harness.Tools, codexadapter.BrowserTool)
+	moving := lacks && move && !r.codexBridgeRuns(ctx, client)
+	if threadID == "" || moving {
+		if moving {
+			threadID, hosted, seeded, fresh, err = r.seedCodexThread(ctx, client, sess, params)
+		} else {
+			threadID, hosted, seeded, fresh, err = r.newCodexThread(ctx, client, sess, params)
 		}
-		if threadID == "" {
-			if threadID, err = client.StartThread(ctx, params); err != nil {
-				return nil, false, err
-			}
-			fresh = true
+		if err != nil {
+			return nil, false, err
 		}
+		harness := &transcript.Harness{Name: HarnessCodex, ThreadID: threadID, Tools: hosted, Seeded: seeded}
 		if err := r.transcripts.UpdateMeta(sess.Meta.Cwd, id, func(m *transcript.Meta) error {
-			m.Harness = &transcript.Harness{Name: HarnessCodex, ThreadID: threadID}
+			m.Harness = harness
 			return nil
 		}); err != nil {
 			return nil, false, fmt.Errorf("save codex thread: %w", err)
 		}
-		sess.Meta.Harness = &transcript.Harness{Name: HarnessCodex, ThreadID: threadID}
-	} else if err := client.ResumeThread(ctx, threadID, params); err != nil {
-		return nil, false, err
+		sess.Meta.Harness = harness
+	} else {
+		if lacks {
+			params.Config = r.codexBridgeConfig(id)
+		}
+		if err := client.ResumeThread(ctx, threadID, params); err != nil {
+			return nil, false, err
+		}
 	}
 	sub, err := client.Subscribe(threadID)
 	if err != nil {
@@ -146,24 +167,47 @@ func (r *AgentRuntime) forgetCodexThread(sessionID string) {
 }
 
 // acquire makes the caller the subscription's reader.
-func (th *codexThread) acquire() error {
+func (th *codexThread) acquire(run *codexRun) error {
 	th.mu.Lock()
 	defer th.mu.Unlock()
 	if th.owned {
 		return fmt.Errorf("codex thread %s already has a turn running", th.threadID)
 	}
 	th.owned, th.adopting = true, false
+	th.run = run
+	if run != nil {
+		th.runCtx, th.runCancel = context.WithCancel(run.ctx)
+	}
 	return nil
 }
 
 func (th *codexThread) release() {
 	th.mu.Lock()
 	th.owned = false
+	cancel := th.runCancel
+	th.run, th.runCtx, th.runCancel = nil, nil, nil
 	th.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		th.runCalls.Wait()
+	}
 	select {
 	case th.kick <- struct{}{}:
 	default:
 	}
+}
+
+// activeRun is the turn now running on the thread, for a call that arrives
+// outside its stream (the browser bridge). done must be called when the call
+// ends; ok is false when no turn runs.
+func (th *codexThread) activeRun() (run *codexRun, ctx context.Context, done func(), ok bool) {
+	th.mu.Lock()
+	defer th.mu.Unlock()
+	if th.run == nil {
+		return nil, nil, nil, false
+	}
+	th.runCalls.Add(1)
+	return th.run, th.runCtx, th.runCalls.Done, true
 }
 
 // watch looks after the subscription while no turn reads it.

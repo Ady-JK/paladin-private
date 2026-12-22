@@ -67,7 +67,7 @@ func (r *AgentRuntime) revertCodexThread(sess *transcript.Session, beforeTurn st
 		return err
 	}
 	choice, _ := client.Requirements().Choose(codex.PresetReadOnly)
-	th, _, err := r.codexThreadFor(ctx, sess, sess.Meta.Cwd, codex.ThreadParams{Cwd: sess.Meta.Cwd, ApprovalPolicy: choice.Approval, Sandbox: choice.Sandbox})
+	th, _, err := r.codexThreadFor(ctx, sess, sess.Meta.Cwd, codex.ThreadParams{Cwd: sess.Meta.Cwd, ApprovalPolicy: choice.Approval, Sandbox: choice.Sandbox, DynamicTools: r.codexDynamicTools()}, false)
 	if err != nil {
 		return err
 	}

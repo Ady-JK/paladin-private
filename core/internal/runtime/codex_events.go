@@ -9,6 +9,7 @@ import (
 
 	"github.com/Ady-JK/paladin/core/internal/agent"
 	"github.com/Ady-JK/paladin/core/internal/codex"
+	"github.com/Ady-JK/paladin/core/internal/harness"
 	"github.com/Ady-JK/paladin/core/internal/harness/codexadapter"
 	"github.com/Ady-JK/paladin/core/internal/session"
 	"github.com/Ady-JK/paladin/core/internal/transcript"
@@ -278,8 +279,11 @@ func (c *codexRun) finishTool(t *codexTool, result string, failed bool) {
 	c.send(agent.ChatChunk{Tool: &agent.ToolActivity{ID: t.id, Name: t.name, Arguments: t.args, Result: result, Status: status}})
 	c.flushText([]transcript.ToolCall{{ID: t.id, Name: t.name, Arguments: t.args}})
 	name, id := t.name, t.id
-	c.records = append(c.records, transcript.Message{Role: transcript.RoleTool, Content: result,
-		CreatedAt: time.Now().UTC(), ToolCallID: &id, Name: &name, IsError: failed})
+	row := transcript.Message{Role: transcript.RoleTool, Content: result, CreatedAt: time.Now().UTC(), ToolCallID: &id, Name: &name, IsError: failed}
+	if !failed {
+		row.Image = harness.BrowserShot(name, result)
+	}
+	c.records = append(c.records, row)
 	delete(c.tools, t.id)
 }
 

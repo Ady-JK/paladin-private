@@ -17,6 +17,7 @@ import (
 
 	"github.com/Ady-JK/paladin/core/internal/agent"
 	"github.com/Ady-JK/paladin/core/internal/atomicfile"
+	"github.com/Ady-JK/paladin/core/internal/browserbridge"
 	"github.com/Ady-JK/paladin/core/internal/codex"
 	"github.com/Ady-JK/paladin/core/internal/config"
 	"github.com/Ady-JK/paladin/core/internal/hooks"
@@ -102,15 +103,24 @@ type AgentRuntime struct {
 	historyCache    historyCache
 	// codexRepaired holds the sessions already checked for commands whose outcome
 	// their transcript never got.
-	codexRepaired   sync.Map
-	codexSync       sync.Map // session id -> *codexSyncState
-	openSyncs       openSessionSyncs
-	sessionIndex    *sessionindex.Index
-	catalog         *tools.Catalog
-	tools           *tools.Registry
-	shell           *tools.ShellTool
-	ask             *tools.AskTool
-	browser         *tools.BrowserTool
+	codexRepaired sync.Map
+	codexSync     sync.Map // session id -> *codexSyncState
+	openSyncs     openSessionSyncs
+	sessionIndex  *sessionindex.Index
+	catalog       *tools.Catalog
+	tools         *tools.Registry
+	shell         *tools.ShellTool
+	ask           *tools.AskTool
+	browser       *tools.BrowserTool
+	// bridge serves the browser to Codex threads that lack Paladin's dynamic
+	// tool, through an MCP relay; started on first use, closed at shutdown.
+	bridgeMu sync.Mutex
+	bridge   *browserbridge.Bridge
+	// probedClient is the Codex app-server codexBridgeRuns last asked, and
+	// probedRuns its answer.
+	probeMu         sync.Mutex
+	probedClient    *codex.Client
+	probedRuns      bool
 	memory          *memory.Bank
 	broker          *permission.Broker
 	agents          *agent.Registry
@@ -334,6 +344,9 @@ func (r *AgentRuntime) runTurn(parent context.Context, req agent.Request, gate f
 		hookEngine = r.hooks.Engine(project)
 		if !req.Resume && !req.Compact {
 			sessionStart = r.sessionStartSource(hookEngine, sess)
+		}
+		if req.Resume && !req.Compact && sess.Meta.Subagent == nil {
+			defer r.extendTurnSnapshot(sess, workspace)
 		}
 		if !req.Resume && !req.Compact && sess.Meta.Subagent == nil {
 			status := r.recordTurnSnapshot(sess, workspace)

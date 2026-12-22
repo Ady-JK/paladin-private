@@ -117,9 +117,9 @@ type request struct {
 	readOnly bool
 }
 
-// parseRequest reads a call without insisting on the exact schema. The
-// two shapes that used to fail outright now work: a target nested inside
-// an operation, and operations sent as a JSON string rather than a list.
+// parseRequest reads a call without insisting on the exact schema. It
+// accepts a target nested inside an operation, and operations sent as a
+// JSON string as well as a list.
 func parseRequest(raw json.RawMessage) (request, error) {
 	var top map[string]any
 	if err := json.Unmarshal(raw, &top); err != nil {
