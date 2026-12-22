@@ -5,6 +5,11 @@ Web tabs. Each chat has an in-memory profile shared by its agent tabs, including
 popups. Chats cannot target each other's tabs or read each other's downloads.
 Paladin's existing palette and annotation workflow are retained.
 
+Claude Code and Codex sessions drive the same browser through the Go core, with the same
+actions and rules: Claude Code sees it as `mcp__paladin__browser`, Codex as `paladin_browser`.
+Neither CLI talks to the desktop app. See
+[The agent browser](AGENT-ADAPTERS.md#the-agent-browser) in the adapter guide.
+
 ## Controls
 
 The browser pane has a tab strip, back/forward/reload, a URL bar, viewport presets,
@@ -97,14 +102,20 @@ pnpm test:browser
 
 The optional live test additionally launches the built Go sidecar with isolated
 data and sends a real browser task through the running LiteLLM proxy at
-`http://localhost:4000/v1`. Build `core/bin/agent-host` first. It inherits
-`LITELLM_MASTER_KEY` without printing it and uses `claude-haiku-4-5-20251001`:
+`http://localhost:4000/v1`. Build `core/bin/agent-host` first. It requires
+`LITELLM_MASTER_KEY` in the environment and uses `claude-haiku-4-5-20251001`
+(`electron/browserLive.ts`):
 
 ```sh
 cd core && go build -o bin/agent-host ./cmd/agent-host
 cd ../desktop-app
 PALADIN_BROWSER_LIVE_TEST=1 pnpm test:browser
 ```
+
+`PALADIN_BROWSER_LIVE_HARNESS` picks who runs the task, comma-separated: `litellm` (the
+default), `claude` (Claude Code with `claude-haiku-5-5`), `codex` (Codex with
+`gpt-6-luna`) and `codex-fork` (a forked Codex chat). The CLI runs use the CLIs' own sign-ins and need no proxy key. They leave a
+conversation in the CLI's own history for the temporary workspace.
 
 The live check verifies actual iframe form state, uploaded content, persisted
 download bytes, screenshot capture and diagnostics before accepting the model's

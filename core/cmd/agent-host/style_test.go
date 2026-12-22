@@ -28,6 +28,7 @@ var snakeAllowed = []string{
 	"internal/hooks/input.go",            // hook stdin is the Claude/Codex contract
 	"internal/runtime/subagent_tools.go", // the agent tools' arguments
 	"internal/runtime/copilot_auth.go",   // GitHub's OAuth response fields
+	"internal/harness/browser.go",        // reads the browser tool's result
 }
 
 // Paladin-owned JSON (wire payloads, files on disk) is camelCase.

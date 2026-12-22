@@ -1,4 +1,4 @@
-// agent-host is the stdio sidecar the Electron main process spawns.
+// Command agent-host is the stdio sidecar the Electron main process spawns.
 // Protocol is JSONL: one JSON object per line.
 //
 // Electron -> Go (stdin):
@@ -26,12 +26,23 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Ady-JK/paladin/core/internal/browserbridge"
 	"github.com/Ady-JK/paladin/core/internal/config"
 	"github.com/Ady-JK/paladin/core/internal/errlog"
 	"github.com/Ady-JK/paladin/core/internal/runtime"
 )
 
 func main() {
+	// Codex launches this binary as the MCP server for Paladin's browser: a
+	// relay to the running core, which touches neither the data directory nor
+	// the protocol on stdout beyond the bytes it relays.
+	if len(os.Args) > 1 && os.Args[1] == browserbridge.Command {
+		if err := browserbridge.Relay(os.Stdin, os.Stdout, os.Getenv(browserbridge.SocketEnv), os.Getenv(browserbridge.TokenEnv)); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	dataDir := config.DataDir()
 	initLogging(dataDir)
 	output := newProtocolOutput(os.Stdout)
