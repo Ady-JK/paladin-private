@@ -41,6 +41,7 @@ import { registerBrowserIpc } from "./browserUiIpc";
 import { HostEventBuffer } from "./hostEventBuffer";
 import { createHostEventDelivery } from "./hostEventDelivery";
 import { sendDesktopEvent } from "./desktopEvents";
+import { readSiteIcon } from "./siteIcon";
 import { type BrowserBounds as ViewBounds } from "../contracts/browser";
 
 // Match Chrome's wheel behaviour: interpolate ticks instead of snapping.
@@ -77,6 +78,9 @@ type ViewEntry = {
   view: WebContentsView;
   url: string;
   partition: string;
+  favicon?: string;
+  iconRequest?: AbortController;
+  error?: string;
   applied?: { x: number; y: number; width: number; height: number };
 };
 
@@ -266,6 +270,7 @@ function dropView(name: string): void {
   if (!entry) {
     return;
   }
+  entry.iconRequest?.abort();
   if (win) {
     try {
       win.contentView.removeChildView(entry.view);
@@ -397,10 +402,61 @@ function ensureView(name: string, url: string, partition: string): WebContentsVi
   view.webContents.on("will-navigate", keepHttps);
   view.webContents.on("will-redirect", keepHttps);
   defuseGuestDrag(view);
+  view.webContents.on("before-input-event", (event, input) => {
+    const command = process.platform === "darwin" ? input.meta : input.control;
+    if (input.type !== "keyDown" || !command || input.alt || input.shift || visibleView !== name) return;
+    const key = input.key.toLowerCase();
+    const action = key === "l" ? "address" : key === "t" ? "new" : key === "w" ? "close" : null;
+    if (!action) return;
+    event.preventDefault();
+    const window = liveWindow();
+    window?.webContents.focus();
+    sendDesktopEvent(window?.webContents, "views:shortcut", { name, action });
+  });
   const report = (): void => reportViewState(name, view);
-  view.webContents.on("did-navigate", report);
-  view.webContents.on("did-navigate-in-page", report);
+  const committed = (): void => {
+    const entry = views.get(name);
+    if (entry && /^https?:/i.test(view.webContents.getURL())) entry.url = view.webContents.getURL();
+    report();
+  };
+  view.webContents.on("did-navigate", committed);
+  view.webContents.on("did-navigate-in-page", committed);
   view.webContents.on("page-title-updated", report);
+  view.webContents.on("did-start-loading", report);
+  view.webContents.on("did-stop-loading", report);
+  view.webContents.on("did-start-navigation", (_event, url, isInPlace, isMainFrame) => {
+    if (!isMainFrame || isInPlace) return;
+    const entry = views.get(name);
+    if (entry) {
+      if (/^https:\/\//i.test(url)) entry.url = url;
+      entry.iconRequest?.abort();
+      entry.favicon = "";
+      entry.error = "";
+    }
+    report();
+  });
+  view.webContents.on("page-favicon-updated", (_event, icons) => {
+    const entry = views.get(name);
+    const url = icons.find((url) => /^https:\/\//i.test(url));
+    if (!entry || !url) return;
+    entry.iconRequest?.abort();
+    const request = new AbortController();
+    entry.iconRequest = request;
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(8000)]);
+    void readSiteIcon(view.webContents.session.fetch.bind(view.webContents.session), url, signal)
+      .then((image) => {
+        if (signal.aborted || views.get(name) !== entry || entry.iconRequest !== request) return;
+        entry.favicon = image;
+        report();
+      })
+      .catch(() => undefined); // A missing icon leaves the globe fallback.
+  });
+  view.webContents.on("did-fail-load", (_event, code, description, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3) return; // ERR_ABORTED includes Stop and superseded loads.
+    const entry = views.get(name);
+    if (entry) entry.error = `Could not load this page: ${description}`;
+    report();
+  });
   views.set(name, { view, url, partition });
   view.webContents.loadURL(url).catch(() => undefined);
   return view;
@@ -416,13 +472,15 @@ function reportViewState(name: string, view: WebContentsView): void {
     const contents = view.webContents;
     if (contents.isDestroyed()) return;
     const tracked = views.get(name);
-    if (tracked && /^https?:/i.test(contents.getURL())) tracked.url = contents.getURL();
     sendDesktopEvent(w.webContents, "views:state", {
       name,
-      url: contents.getURL(),
-      title: contents.getTitle(),
+      url: tracked?.url ?? contents.getURL(),
+      title: tracked?.url === contents.getURL() ? contents.getTitle() : "",
       canGoBack: contents.navigationHistory.canGoBack(),
       canGoForward: contents.navigationHistory.canGoForward(),
+      loading: contents.isLoading(),
+      favicon: tracked?.favicon ?? "",
+      error: tracked?.error ?? "",
     });
   } catch {
     // The view is being dropped.
@@ -755,6 +813,13 @@ app
     });
     handleTrusted("views:reload", (_e, name: string) => {
       views.get(name)?.view.webContents.reload();
+      return true;
+    });
+    handleTrusted("views:stop", (_e, name: string) => {
+      const entry = views.get(name);
+      if (!entry) return false;
+      entry.view.webContents.stop();
+      reportViewState(name, entry.view);
       return true;
     });
     handleTrusted("views:back", (_e, name: string) => {

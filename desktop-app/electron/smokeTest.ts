@@ -5,9 +5,8 @@ import type { BrowserWindow } from "electron";
 import type { Sidecar } from "./sidecar";
 
 export function runWindowSmoke(window: BrowserWindow | null, agent: Sidecar): void {
-  // Never dereference the mutable global `win` from a delayed
-  // callback: closing the window during a retry used to throw
-  // "Cannot read properties of null (reading 'webContents')".
+  // Never dereference the mutable global `win` from a delayed callback:
+  // closing the window during a retry would throw on a null window.
   const smokeWin = window;
   if (!smokeWin) {
     console.error("[smoke] FAIL: no window to test");

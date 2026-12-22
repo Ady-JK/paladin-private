@@ -21,6 +21,7 @@ export interface DesktopIpcRequests {
   "views:snapshot": PaladinBridge["views"]["snapshot"];
   "views:navigate": PaladinBridge["views"]["navigate"];
   "views:reload": PaladinBridge["views"]["reload"];
+  "views:stop": PaladinBridge["views"]["stop"];
   "views:back": PaladinBridge["views"]["back"];
   "views:forward": PaladinBridge["views"]["forward"];
   "views:drop": PaladinBridge["views"]["drop"];
@@ -57,12 +58,16 @@ type PersonalViewState = {
   title: string;
   canGoBack: boolean;
   canGoForward: boolean;
+  loading?: boolean;
+  favicon?: string;
+  error?: string;
 };
 
 export type DesktopIpcEvents = {
   "agent:event": [message: unknown];
   "app:open-session": [sessionId: string];
   "views:state": [state: PersonalViewState];
+  "views:shortcut": [shortcut: { name: string; action: "address" | "new" | "close" }];
   "voice:event": [event: VoiceEvent];
   "window:resized": [];
 };

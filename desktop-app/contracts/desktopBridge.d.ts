@@ -23,11 +23,13 @@ export interface PaladinBridge {
     snapshot: () => Promise<string | null>;
     navigate: (name: string, url: string) => Promise<boolean>;
     reload: (name: string) => Promise<boolean>;
+    stop: (name: string) => Promise<boolean>;
     back: (name: string) => Promise<boolean>;
     forward: (name: string) => Promise<boolean>;
     drop: (name: string) => Promise<boolean>;
     setTheme: (theme: "dark" | "light") => Promise<boolean>;
     onState: (cb: (state: unknown) => void) => () => void;
+    onShortcut: (cb: (shortcut: { name: string; action: "address" | "new" | "close" }) => void) => () => void;
   };
   browser?: {
     action?: (sessionId: string, request: Record<string, unknown>) => Promise<unknown>;

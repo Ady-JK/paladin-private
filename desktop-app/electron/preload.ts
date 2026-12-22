@@ -65,10 +65,17 @@ if (process.isMainFrame)
       snapshot: (): Promise<string | null> => ipcRenderer.invoke("views:snapshot"),
       navigate: (name: string, url: string) => ipcRenderer.invoke("views:navigate", name, url),
       reload: (name: string) => ipcRenderer.invoke("views:reload", name),
+      stop: (name: string) => ipcRenderer.invoke("views:stop", name),
       back: (name: string) => ipcRenderer.invoke("views:back", name),
       forward: (name: string) => ipcRenderer.invoke("views:forward", name),
       drop: (name: string) => ipcRenderer.invoke("views:drop", name),
       setTheme: (theme: "dark" | "light") => ipcRenderer.invoke("views:setTheme", theme),
+      onShortcut: (cb) => {
+        const fn = (_event: unknown, shortcut: { name: string; action: "address" | "new" | "close" }): void =>
+          cb(shortcut);
+        ipcRenderer.on("views:shortcut", fn);
+        return () => ipcRenderer.removeListener("views:shortcut", fn);
+      },
       onState: (cb: (state: unknown) => void): (() => void) => {
         const fn = (_e: unknown, state: unknown): void => cb(state);
         ipcRenderer.on("views:state", fn);
