@@ -51,14 +51,14 @@
       "language": "en",
       "description": "Highest accuracy; beats Whisper Large-v3 at 245M params (6.7% average WER).",
       "default": false,
-      "baseUrl": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_08_21",
+      "baseUrl": "https://download.moonshine.ai/model/medium-streaming-en/quantized_26_11_02",
       "files": {
-        "adapter.ort": "3f2a287def57cc094367a0eec3c4f5fc36a32ec420e86764b696920991b20281",
-        "cross_kv.ort": "642f6e21cd305be79342207c6f9e6b681d469d55bc48c72b27b84846fb71fd1e",
-        "decoder_kv.ort": "193bb366492b74fc4ad338c6778e8d8eb916aaa11b5aa264f9057f4db7759486",
-        "encoder.ort": "12915e76ebac7dd287c5ea63965d06103a53ba1ce242a4a34f318f3958c60c37",
-        "frontend.model.ort": "95768855c70c8251eeecc05fedf69999da1b8ab16f605c9f457fd3354b0ad6b5",
-        "frontend.weights.ort": "5ac941f490cbe035b335b99a414cc393d62d4c6f9f2423495b286870d271d709",
+        "adapter.ort": "cbc25da09b781d3c7e4519fe7e7869d47caa6659e73b7d6f3dcc00613a5947af",
+        "cross_kv.ort": "5a93856515ee2ba577ab968f1238a55b84e6d4cc55b005f7d82d618d7b2db0fc",
+        "decoder_kv.ort": "83916c35fe11999ab1034cbc840602268b4f054282d4d7e0376ff2e55dcd4810",
+        "encoder.ort": "29ceb7c83876b44a2c47200f5f864c602e4a91d80fd8a09b17246b5b64f2341d",
+        "frontend.model.ort": "70d3b8de94e3b8e3b81b0fbb019e32a67d3eb40a174292e0db2e3536bdd833ba",
+        "frontend.weights.ort": "627934b415c8db6f275a14e59ff419436b27279e00bbc8ea30a274973dfc6dec",
         "streaming_config.json": "28e83b7a28e91472692a035e0dae3116422ae43aeb2bef5ed822c44ce89b88af",
         "tokenizer.bin": "6884b35fd6377d4c4d32336a0bc152f36b64d1e45b6503683cdc238250a8472d"
       }
