@@ -211,6 +211,111 @@ func newMethods(terminals *terminalHub) map[string]rpcMethod {
 		"codexSkills": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
 			return rt.CodexSkills(a.str("cwd"))
 		}},
+		// Codex extensions: the hub's Codex side (plugins, marketplaces, hooks,
+		// MCP servers, skills, apps). They all run on the long pool: some reach
+		// the network (a git marketplace, an install), and none belongs to a
+		// session.
+		"codexPlugins": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexPlugins(a.str("cwd"))
+		}},
+		"codexPluginRead": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexPluginRead(a.str("marketplacePath"), a.str("remoteMarketplace"), a.str("name"))
+		}},
+		"codexPluginInstall": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexPluginInstall(a.str("marketplacePath"), a.str("remoteMarketplace"), a.str("name"))
+		}},
+		"codexPluginUninstall": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return nil, rt.CodexPluginUninstall(a.str("pluginId"))
+		}},
+		"codexPluginSetEnabled": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			id, on, err := a.toggle("pluginId")
+			if err != nil {
+				return nil, err
+			}
+			return nil, rt.CodexPluginSetEnabled(id, on)
+		}},
+		"codexMarketplaceAdd": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexMarketplaceAdd(a.str("source"), a.str("ref"))
+		}},
+		"codexMarketplaceRemove": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return nil, rt.CodexMarketplaceRemove(a.str("name"))
+		}},
+		"codexMarketplaceUpgrade": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexMarketplaceUpgrade(a.str("name"))
+		}},
+		"codexHooks": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexHooks(a.str("cwd"))
+		}},
+		"codexHookSet": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			var p struct {
+				Key       string `json:"key"`
+				Enabled   *bool  `json:"enabled"`
+				TrustHash string `json:"trustHash"`
+			}
+			if err := a.decode(&p); err != nil {
+				return nil, err
+			}
+			return nil, rt.CodexHookSet(p.Key, p.Enabled, p.TrustHash)
+		}},
+		"codexMcp": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexMcp(a.str("cwd"))
+		}},
+		"codexMcpSetEnabled": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			name, on, err := a.toggle("name")
+			if err != nil {
+				return nil, err
+			}
+			return nil, rt.CodexMcpSetEnabled(name, on)
+		}},
+		"codexMcpAdd": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			var p struct {
+				Name    string   `json:"name"`
+				Command string   `json:"command"`
+				Args    []string `json:"args"`
+				URL     string   `json:"url"`
+			}
+			if err := a.decode(&p); err != nil {
+				return nil, err
+			}
+			return nil, rt.CodexMcpAdd(p.Name, p.Command, p.Args, p.URL)
+		}},
+		"codexMcpRemove": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return nil, rt.CodexMcpRemove(a.str("name"))
+		}},
+		"codexMcpReload": {class: runLong, handle: func(rt *runtime.AgentRuntime, _ args) (any, error) {
+			return nil, rt.CodexMcpReload()
+		}},
+		"codexMcpLogin": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			url, err := rt.CodexMcpLogin(a.str("name"))
+			return map[string]string{"url": url}, err
+		}},
+		"codexSkillList": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			return rt.CodexSkillList(a.str("cwd"))
+		}},
+		"codexSkillSet": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			var p struct {
+				Name    string `json:"name"`
+				Path    string `json:"path"`
+				Enabled *bool  `json:"enabled"`
+			}
+			if err := a.decode(&p); err != nil {
+				return nil, err
+			}
+			if p.Enabled == nil {
+				return nil, errMissingEnabled
+			}
+			return nil, rt.CodexSkillSet(p.Name, p.Path, *p.Enabled)
+		}},
+		"codexApps": {class: runLong, handle: func(rt *runtime.AgentRuntime, _ args) (any, error) {
+			return rt.CodexApps()
+		}},
+		"codexAppSet": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
+			id, on, err := a.toggle("id")
+			if err != nil {
+				return nil, err
+			}
+			return nil, rt.CodexAppSet(id, on)
+		}},
 		"importCodexThread": {class: runLong, handle: func(rt *runtime.AgentRuntime, a args) (any, error) {
 			return rt.ImportCodexThread(a.str("threadId"), a.str("cwd"))
 		}},

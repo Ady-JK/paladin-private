@@ -32,7 +32,7 @@ forwarding; workspace/file policy remains in the runtime.
 | method | params | result |
 |---|---|---|
 | `ping` | `{}` | `{"ok":true}` |
-| `browserReply` | `{id,ok,result?,imageBase64?,fileBase64?,fileName?,error?}` | `bool`: resolves a pending `browser` tool call. The host emits `browser/request` with the same id; Electron runs Playwright and returns the result. Screenshot bytes are bounded and saved in the session before the model sees them. `open` takes local apps and http(s) sites (opening adds a site to the session navigation scope); a result may carry `blocked_navigation` when the page tried to leave the session's sites |
+| `browserReply` | `{id,ok,result?,imageBase64?,fileBase64?,fileName?,error?}` | `bool`: resolves a pending `browser` tool call. The host emits `browser/request` with the same id; Electron runs Playwright and returns the result. Claude Code and Codex sessions send the same requests: the core hosts the browser tool for them (see docs/AGENT-ADAPTERS.md, The agent browser), so Electron only ever hears from the core. Screenshot bytes are bounded and saved in the session before the model sees them. `open` takes local apps and http(s) sites (opening adds a site to the session navigation scope); a result may carry `blocked_navigation` when the page tried to leave the session's sites |
 | `ideReadFile` | `{cwd,path}` | `{path,content,version}`: reads a workspace text file up to 2 MiB |
 | `ideFileStatuses` | `{cwd,files:[{path,version}]}` | File change states for up to 128 open files, with bounded metadata caching |
 | `ideSaveFile` | `{cwd,path,content,version}` | `{path,content,version}`: checks the version read before atomically saving |
@@ -70,6 +70,26 @@ forwarding; workspace/file policy remains in the runtime.
 | `deleteCodexThread` | `{threadId}` | Deletes the saved Codex thread; threads linked to a Paladin session are refused. |
 | `importCodexThread` | `{threadId,cwd?}` | `Session`: opens a saved Codex thread as a Codex session. Its history is brought in (messages, commands and file changes as the usual cards) and the next message continues the very thread. A thread already imported opens its session. `cwd` is the folder to use when the thread's own is gone. A thread open in another Codex window cannot be resumed until it is closed there |
 | `codexSkills` | `{cwd}` | `[{name,title?,description?,scope?}]`: the enabled skills Codex has for the folder (the user's, the repo's and Codex's own), for the composer's `$` menu. A message that names one as `$name` goes to Codex as typed, with the skill attached as Codex's structured skill item |
+| `codexPlugins` | `{cwd}` | `{marketplaces:[{name,displayName,path?,source?,upgradable,removable,plugins:[{id,name,marketplace,displayName,description?,developer?,category?,version?,installedVersion?,installed,enabled,updateAvailable?,installable,blocked?,signInOnInstall?,source?,capabilities?,brand?,featured?}]}],errors?}`: the plugins of the marketplaces Codex has for the folder (the local and workspace ones, plus anything installed, including from a remote catalog, which then has no `path`. Codex's public remote catalog is not listed: it is tens of thousands of entries in one 80 MB reply, nearly all turned off by an administrator. A catalog that cannot be reached, such as the workspace one without a ChatGPT sign-in, is reported in `errors`; the call fails only when nothing loaded). `upgradable` marks a git marketplace, `removable` one the user added. `installable:false` carries the reason in `blocked`. Needs Codex installed |
+| `codexPluginRead` | `{marketplacePath?,remoteMarketplace?,name}` | One plugin in full: the list row plus `{longDescription?,website?,privacy?,terms?,defaultPrompts?,skills:[{name,description?,enabled}],hooks[],mcpServers[],apps[],logo?,shareUrl?}`. `logo` is a data URL of a small local image |
+| `codexPluginInstall` | `{marketplacePath?,remoteMarketplace?,name}` | `{signInOnInstall,appsToSignIn:[{id,name,installUrl?}]}`. May take minutes (a git clone); runs on the long pool |
+| `codexPluginUninstall` | `{pluginId}` | Removes the plugin and its cache |
+| `codexPluginSetEnabled` | `{pluginId,enabled}` | Switches an installed plugin on or off (`plugins."<id>".enabled` in Codex's config). `enabled` is required |
+| `codexMarketplaceAdd` | `{source,ref?}` | `{name,alreadyAdded}`: adds a marketplace from a git URL, `owner/repo` or a folder |
+| `codexMarketplaceRemove` | `{name}` | Removes a marketplace |
+| `codexMarketplaceUpgrade` | `{name?}` | `{upgraded[],failed[]}`: pulls one git marketplace, or all of them. A local marketplace is not a git one and fails |
+| `codexHooks` | `{cwd}` | `{hooks:[{key,event,handler,command?,server?,tool?,matcher?,timeoutSec?,source,pluginId?,sourcePath?,enabled,managed,trust,hash?}],warnings[],errors[]}`: every hook Codex would run in the folder, from any source. `trust` is `trusted`, `untrusted`, `modified` or `managed` |
+| `codexHookSet` | `{key,enabled?,trustHash?}` | Switches a hook on or off, or trusts its current content (`trustHash` is the listed `hash`). At least one is required |
+| `codexMcp` | `{cwd}` | `[{name,status?,auth?,tools,error?,pluginId?,transport?,target?,enabled,configured}]`: Codex's MCP servers and how each is doing, without needing a thread. `configured` servers (in Codex's config) can be removed; a plugin's cannot |
+| `codexMcpSetEnabled` | `{name,enabled}` | Switches a configured MCP server on or off and reloads them |
+| `codexMcpAdd` | `{name,command?,args?,url?}` | Adds a stdio server (`command`, `args`) or an HTTP one (`url`, http or https); not both |
+| `codexMcpRemove` | `{name}` | Removes a configured MCP server |
+| `codexMcpReload` | `{}` | Makes Codex start its MCP servers again from its config |
+| `codexMcpLogin` | `{name}` | `{url}`: starts the server's OAuth login; open `url` to finish it |
+| `codexSkillList` | `{cwd}` | `[{name,title?,description?,scope?,path?,pluginId?,enabled}]`: every skill Codex has for the folder, on or off (`codexSkills` lists only the enabled ones for the composer) |
+| `codexSkillSet` | `{name?,path?,enabled}` | Switches a skill on or off, by name or by its SKILL.md path |
+| `codexApps` | `{}` | `[{id,name,enabled,callable}]`: the apps (ChatGPT connectors) installed for the account |
+| `codexAppSet` | `{id,enabled}` | Switches an app on or off |
 | `openSession` | `{sessionId?,cwd?,worktree?,name?,harness?,model?}` | `Session` (`sessionId,cwd,provider,model,harness?,revert?,worktree?,subagent?`; `harness:"codex"` on a new session makes Codex run its turns, with `model` a Codex model id (see Codex sessions); `subagent` is set for a subagent session, with its live `status`, see Subagents); opening an existing linked session answers from the history on disk at once: what an external client (Codex, Claude Code) wrote since is read afterwards, and a change is announced with `session/refresh`; `worktree:true` creates the session in a new git worktree of `cwd`'s repo on branch `paladin/<name>` (see Undo and worktrees) |
 | `listSessions` | `{cwd?,limit?}` | `SessionInfo[]` (with `harness?` on a Codex session), newest first; only the `limit` newest sessions' transcripts are read. A session that cannot be read is still listed with `damaged` (the reason) so it can be deleted; its `cwd` may be empty (see Transcript format) |
 | `sessionHistory` | `{sessionId,cwd?}` | `HistoryMessage[]` (the whole transcript; the renderer paints a page instead) |
@@ -123,8 +143,8 @@ forwarding; workspace/file policy remains in the runtime.
 | `answerQuestion` | submitChat's params without `message`, plus `{callId,answers:[{question,answer,selected?}]}` | `TurnInfo`. Answers an `agent_question` card, a question an agent (Codex) asked without stopping its work. The core writes the reply in the agent's own format (for Codex a `<send_user_message_question_reply>` message naming each question) and sends it as the user's message: into the running turn when there is one (a steer), otherwise as a new turn. The row it leaves shows the short form (`> question` then the answer). |
 | `cancelAsk` | `{sessionId,callId}` | `bool` |
 | `answerApproval` | `{sessionId,callId,decision}` | `bool`; `decision` is `once`, `session`, `folder`, `global` or `deny` (must be one of the card's `choices`); unknown calls fail |
-| `permissionsGet` | `{cwd?,sessionId?}` | `{global,folder,session,folders,presets}`; the lists are always empty (there are no rules any more) and `presets` is `["full-access"]` |
-| `permissionsSet` | `{scope?,cwd?,rules?}` | same view; kept for older clients, it saves nothing |
+| `permissionsGet` | `{cwd?,sessionId?}` | `{global,folder,session,folders,presets}`; the lists are always empty (there are no rules) and `presets` is `["full-access"]` |
+| `permissionsSet` | `{scope?,cwd?}` | same view; kept for older clients, it saves nothing. A `rules` field from an older client is ignored |
 | `mcpList` | `{cwd?}` | `MCPOverview`: `{servers: ServerStatus[], globalPath, folderPath?, hasFolderConfig, trusted, errors?: {global?, folder?}}` — global servers plus `cwd`'s own (see MCP servers) |
 | `mcpConfig` | `{scope,cwd?}` | `{path, text, exists}`: one `mcp.json` for editing (`scope` `global` or `folder`; a missing file returns a starter `text`) |
 | `mcpSetConfig` | `{scope,cwd?,text}` | `MCPOverview`; validates, writes and applies the file. A folder file saved here is trusted |
@@ -455,7 +475,7 @@ More streaming events:
   request would fill the configured threshold of the known or assumed context window; default 90%), `overflow` (the
   provider rejected the prompt as too long), or `manual` (the user ran
   `/compact`). `phase` is `start`, then `done` (with `summary`, the
-  model-written summary) or `failed` (with `error`). The older
+  model-written summary) or `failed` (with `error`). Claude Code announces a compaction before it writes the summary, so its `done` has no `summary` and is followed by a `summary` phase that carries it; the client puts it in the divider just drawn. The older
   conversation is replaced
   by a model-written summary; the transcript keeps everything, and
   `sessionHistory` shows a `{"role": "system", "kind": "compaction",

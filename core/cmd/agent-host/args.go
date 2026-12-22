@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"github.com/Ady-JK/paladin/core/internal/agent"
@@ -59,6 +60,25 @@ func (a args) decode(v any) error {
 		return fmt.Errorf("invalid params: %w", err)
 	}
 	return nil
+}
+
+// errMissingEnabled refuses a switch that does not say which way to go: the
+// lenient flag accessor would read it as false and quietly turn something off.
+var errMissingEnabled = errors.New("invalid params: enabled is required")
+
+// toggle reads a switch request: the named string field and a required
+// boolean `enabled`.
+func (a args) toggle(key string) (string, bool, error) {
+	var on *bool
+	if v, ok := a.fields["enabled"]; ok {
+		if err := json.Unmarshal(v, &on); err != nil {
+			return "", false, fmt.Errorf("invalid params: enabled: %w", err)
+		}
+	}
+	if on == nil {
+		return "", false, errMissingEnabled
+	}
+	return a.str(key), *on, nil
 }
 
 func (a args) openOpts() runtime.OpenOpts {

@@ -15,6 +15,10 @@ import (
 // Name is the harness name a Codex session stores.
 const Name = "codex"
 
+// BrowserTool is the dynamic tool through which Codex drives Paladin's agent
+// browser. Codex reserves the "browser" namespace for tools of its own.
+const BrowserTool = "paladin_browser"
+
 // Card maps a Codex item onto a Paladin tool card, or nil when the item has none
 // (messages, plans and thinking are text, not cards).
 func Card(item codex.Raw) *harness.Card {
@@ -36,6 +40,9 @@ func Card(item codex.Raw) *harness.Card {
 		c.Args = jsonOf(map[string]any{"files": files})
 	case "mcpToolCall":
 		c.Name = "mcp__" + item.Str("server") + "__" + item.Str("tool")
+		if isBrowserMCP(item) {
+			c.Name = harness.CardBrowser
+		}
 		c.Args = item.JSON("arguments")
 	case "webSearch":
 		c.Name = "web_search"
@@ -46,6 +53,9 @@ func Card(item codex.Raw) *harness.Card {
 		c.Args = jsonOf(args)
 	case "dynamicToolCall":
 		c.Name = item.Str("tool")
+		if c.Name == BrowserTool && item.Str("namespace") == "" {
+			c.Name = harness.CardBrowser
+		}
 		c.Args = item.JSON("arguments")
 	case "imageView":
 		c.Name = "view_image"
@@ -118,7 +128,19 @@ func Outcome(item codex.Raw, streamed string) (result string, failed bool) {
 		if item.Has("error") {
 			return jsonOf(map[string]any{"error": item.Obj("error").Str("message")}), true
 		}
+		if isBrowserMCP(item) {
+			// The browser's own JSON is the first text block of its MCP result.
+			result := item.Obj("result")
+			failed = failed || result.JSON("isError") == "true"
+			for _, c := range result.List("content") {
+				if text := c.Str("text"); c.Str("type") == "text" && strings.HasPrefix(strings.TrimSpace(text), "{") && json.Valid([]byte(text)) {
+					return text, failed
+				}
+			}
+		}
 		return item.JSON("result"), failed
+	case "dynamicToolCall":
+		return dynamicOutcome(item, failed)
 	case "webSearch":
 		return jsonOf(map[string]any{"query": firstNonEmpty(item.Str("query"), item.Obj("action").Str("query")), "action": json.RawMessage(item.JSON("action")), "results": json.RawMessage(item.JSON("results"))}), false
 	case "imageGeneration":
@@ -150,6 +172,35 @@ func Outcome(item codex.Raw, streamed string) (result string, failed bool) {
 		return jsonOf(map[string]any{"status": status, "agents": agents}), failed
 	}
 	return jsonOf(map[string]any{"status": status}), failed
+}
+
+// isBrowserMCP reports a call to Paladin's browser through its MCP server.
+func isBrowserMCP(item codex.Raw) bool {
+	return item.Str("server") == harness.BrowserServer && item.Str("tool") == "browser"
+}
+
+// dynamicOutcome is a dynamic tool's result: the text it returned (images go to
+// the model, not the card). A tool that answers in JSON, as Paladin's browser
+// does, keeps its own shape.
+func dynamicOutcome(item codex.Raw, failed bool) (string, bool) {
+	failed = failed || item.JSON("success") == "false"
+	var parts []string
+	for _, c := range item.List("contentItems") {
+		if c.Str("type") == "inputText" {
+			parts = append(parts, c.Str("text"))
+		}
+	}
+	text := strings.Join(parts, "\n")
+	if strings.TrimSpace(text) == "" {
+		return jsonOf(map[string]any{"status": item.Str("status")}), failed
+	}
+	if json.Valid([]byte(text)) && strings.HasPrefix(strings.TrimSpace(text), "{") {
+		return text, failed
+	}
+	if failed {
+		return jsonOf(map[string]any{"error": text}), true
+	}
+	return jsonOf(map[string]any{"output": text}), false
 }
 
 // failureText reads an image generation's failure, which Codex sends as text or an object.
