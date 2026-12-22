@@ -42,6 +42,8 @@ async function emit(page: Page, steps: Array<string | Tool>): Promise<void> {
       else h.onTool(s);
     }
   }, steps);
+  // These specs inspect tool rows inside the shared live work disclosure.
+  await openWork(page);
 }
 
 const runs = (page: Page) => page.locator("#messages [data-tool-run]");

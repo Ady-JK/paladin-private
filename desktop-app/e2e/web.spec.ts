@@ -22,8 +22,7 @@ async function startSession(page: Page): Promise<void> {
 // The globe left the header: the sites menu is opened from Browser mode's own
 // + in its bar, or by the keyboard shortcut.
 async function openMenu(page: Page): Promise<void> {
-  if (await page.locator("#browserNewTab").isVisible()) await page.click("#browserNewTab");
-  else await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+Shift+J`);
+  await page.keyboard.press(`${process.platform === "darwin" ? "Meta" : "Control"}+Shift+J`);
   await expect(page.locator("#webMenu")).toBeVisible();
 }
 
@@ -126,7 +125,7 @@ test("any https address can be opened, and unsafe addresses are refused", async 
   for (const bad of ["http://example.com", "javascript:alert(1)", "   "]) {
     await input.fill(bad);
     await input.press("Enter");
-    await expect(page.locator("#sidePane .web-status")).toContainText("Only secure https addresses");
+    await expect(page.locator("#sidePane .web-status")).toContainText("Enter a search or a secure https address");
   }
   await expect(page.locator("#paneTabs .pane-tab[data-web]")).toHaveCount(1);
 });
@@ -524,7 +523,7 @@ test("an overlay over a page in Browser mode freezes it instead of hiding under 
   await page.setViewportSize({ width: 1400, height: 900 });
   await page.click("#modeBrowserBtn");
   await expect(page.locator("#browserView")).toBeVisible();
-  await page.click("#browserNewTab");
+  await page.click("#browserBody .web-menu-trigger");
   await expect(page.locator("#webMenu")).toBeVisible();
   await page.locator('[data-web-open="https://chatgpt.com/"]').click();
   const surface = page.locator("#browserBody .web-surface");
@@ -535,7 +534,7 @@ test("an overlay over a page in Browser mode freezes it instead of hiding under 
   await expect.poll(async () => String(await viewShown(page)).startsWith("web:")).toBe(true);
 
   // The bar's + opens the menu over the running page.
-  await page.click("#browserNewTab");
+  await page.click("#browserBody .web-menu-trigger");
   await expect(page.locator("#webMenu")).toBeVisible();
   // Freezing a page means asking the main process for a still...
   await expect.poll(() => page.evaluate(() => (window as any).__e2eSnapshots || 0)).toBeGreaterThan(0);

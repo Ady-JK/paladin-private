@@ -1,4 +1,4 @@
-// hooks.spec.ts covers Settings → Hooks (adding a hooks.json, toggling a
+// hooks.spec.ts covers Extensions → Hooks (adding a hooks.json, toggling a
 // handler, folder trust, Codex/Claude files) and the quiet hook row a
 // turn shows when a hook acts.
 import { test, expect, type Page } from "@playwright/test";
@@ -8,7 +8,7 @@ const calls = (page: Page) => page.evaluate(() => ((window as any).__e2eHooksCal
 async function openHooks(page: Page): Promise<void> {
   await page.click("#settingsBtn");
   await page.click("#settingsNavHooks");
-  await expect(page.locator("#settingsPaneHooks")).toBeVisible();
+  await expect(page.locator("#extPaneHooks")).toBeVisible();
 }
 
 test.beforeEach(async ({ page }) => {

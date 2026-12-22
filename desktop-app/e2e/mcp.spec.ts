@@ -1,4 +1,4 @@
-// mcp.spec.ts covers the MCP UI: Settings → MCP (server cards, trust,
+// mcp.spec.ts covers the MCP UI: Extensions → MCP (server cards, trust,
 // config editor, live status), the composer's MCP chip, /mcp, MCP
 // approval cards and MCP tool rows.
 import { openWork } from "./work";
@@ -52,7 +52,7 @@ async function boot(page: Page) {
 async function openPane(page: Page) {
   await page.click("#settingsBtn");
   await page.click("#settingsNavMcp");
-  await expect(page.locator("#settingsPaneMcp")).toBeVisible();
+  await expect(page.locator("#extPaneMcp")).toBeVisible();
 }
 
 async function calls(page: Page, name: string) {
@@ -62,7 +62,7 @@ async function calls(page: Page, name: string) {
   );
 }
 
-test("Settings → MCP lists servers with state, tools and failures", async ({ page }) => {
+test("Extensions → MCP lists servers with state, tools and failures", async ({ page }) => {
   await seed(page, { servers: [dummy(), broken()] });
   await boot(page);
   await openPane(page);
@@ -113,7 +113,7 @@ test("an untrusted folder config asks for trust from the chip and the pane", asy
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute("data-tone", "warn");
   await chip.click();
-  await expect(page.locator("#settingsPaneMcp")).toBeVisible();
+  await expect(page.locator("#extPaneMcp")).toBeVisible();
   const banner = page.locator(".mcp-trust");
   await expect(banner).toContainText("local");
   await banner.locator("[data-mcp-trust]").click();
@@ -142,7 +142,7 @@ test("the config editor loads, rejects bad JSON inline and saves", async ({ page
   await seed(page, { servers: [] });
   await boot(page);
   await openPane(page);
-  await expect(page.locator("#settingsPaneMcp")).toContainText(/No MCP servers/i);
+  await expect(page.locator("#extPaneMcp")).toContainText(/No MCP servers/i);
   await page.click('[data-mcp-edit="global"]');
   const editor = page.locator('.mcp-editor[data-scope="global"] textarea');
   await expect(editor).toHaveValue(/mcpServers/);
@@ -175,20 +175,20 @@ test("mcp/status events update the pane and raise the failure chip", async ({ pa
   const card = page.locator('.mcp-server[data-mcp-server="dummy"]');
   await expect(card).toHaveAttribute("data-state", "failed");
   await expect(card.locator(".mcp-error")).toContainText("crashed");
-  await expect(page.locator("#settingsNavMcp .mcp-nav-dot")).toBeVisible();
-  await page.click("#settingsCloseBtn");
+  await expect(page.locator("#extTabMcp .mcp-nav-dot")).toBeVisible();
+  await page.click("#extensionsCloseBtn");
   const chip = page.locator("#mcpChip");
   await expect(chip).toBeVisible();
   await expect(chip).toHaveAttribute("data-tone", "error");
   await expect(chip).toContainText("1 failed");
 });
 
-test("/mcp opens Settings → MCP", async ({ page }) => {
+test("/mcp opens Extensions → MCP", async ({ page }) => {
   await seed(page, { servers: [dummy()] });
   await boot(page);
   await page.fill("#promptInput", "/mcp");
   await page.keyboard.press("Enter");
-  await expect(page.locator("#settingsPaneMcp")).toBeVisible();
+  await expect(page.locator("#extPaneMcp")).toBeVisible();
   await expect(page.locator('.mcp-server[data-mcp-server="dummy"]')).toBeVisible();
 });
 

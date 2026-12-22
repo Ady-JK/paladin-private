@@ -1,6 +1,6 @@
 import { test, expect } from "@playwright/test";
 
-// mcpRemove.spec.ts covers removing a server from Settings → MCP, the
+// mcpRemove.spec.ts covers removing a server from Extensions → MCP, the
 // scope label the pane uses, and the editor's height. A server is removed
 // from its mcp.json, so the action asks once in place rather than acting
 // on a single click on the trash icon.
@@ -26,7 +26,7 @@ test("a server can be removed from the global list, and the label says Global", 
   await expect(page.locator("#promptInput")).toBeVisible();
   await page.fill("#promptInput", "/mcp");
   await page.keyboard.press("Enter");
-  const pane = page.locator("#settingsPaneMcp");
+  const pane = page.locator("#extPaneMcp");
   await expect(pane).toBeVisible();
   await page.waitForTimeout(500);
 

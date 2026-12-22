@@ -1,6 +1,6 @@
-// tools.spec.ts covers tool switches: Settings → Tools (global), the
+// tools.spec.ts covers tool switches: Extensions → Tools (global), the
 // composer's Tools popover (per session, session beats global), /tools,
-// the "new tools" banner, and pasting a command into Settings → MCP.
+// the "new tools" banner, and pasting a command into Extensions → MCP.
 import { test, expect, type Page } from "@playwright/test";
 import { showSidebar } from "./drawer";
 
@@ -57,12 +57,12 @@ async function mcpCalls(page: Page, name: string) {
   );
 }
 
-test("Settings → Tools groups tools and switches them globally", async ({ page }) => {
+test("Extensions → Tools groups tools and switches them globally", async ({ page }) => {
   await seed(page);
   await boot(page);
   await page.click("#settingsBtn");
   await page.click("#settingsNavTools");
-  const pane = page.locator("#settingsPaneTools");
+  const pane = page.locator("#extPaneTools");
   await expect(pane).toBeVisible();
   await expect(pane.locator('.tsw-group[data-group="builtin"] .tsw-row')).toHaveCount(3);
   const mcp = pane.locator('.tsw-group[data-group="mcp:dummy"]');
@@ -84,12 +84,12 @@ test("Settings → Tools groups tools and switches them globally", async ({ page
   ]);
 });
 
-test("Settings → Tools switches how the built-in tools behave", async ({ page }) => {
+test("Extensions → Tools switches how the built-in tools behave", async ({ page }) => {
   await seed(page);
   await boot(page);
   await page.click("#settingsBtn");
   await page.click("#settingsNavTools");
-  const group = page.locator('#settingsPaneTools .tsw-group[data-group="behavior"]');
+  const group = page.locator('#extPaneTools .tsw-group[data-group="behavior"]');
   await expect(group).toBeVisible();
   const fmt = group.locator('.tsw-row[data-behavior="formatOnWrite"]');
   await expect(fmt).toContainText("Format after write and edit");
@@ -110,7 +110,7 @@ test("Settings → Tools switches how the built-in tools behave", async ({ page 
   await expect(group).toBeHidden();
 });
 
-test("Settings → Tools lists running language servers under their switch", async ({ page }) => {
+test("Extensions → Tools lists running language servers under their switch", async ({ page }) => {
   await seed(page, {
     languageServers: [
       { id: "gopls", root: "/home/tester/project/core", state: "ready", pid: 42 },
@@ -120,7 +120,7 @@ test("Settings → Tools lists running language servers under their switch", asy
   await boot(page);
   await page.click("#settingsBtn");
   await page.click("#settingsNavTools");
-  const group = page.locator('#settingsPaneTools .tsw-group[data-group="behavior"]');
+  const group = page.locator('#extPaneTools .tsw-group[data-group="behavior"]');
   await expect(group.locator('.tsw-lsp-row[data-lsp="gopls"]')).toHaveAttribute("data-state", "ready");
   await expect(group.locator('.tsw-lsp-row[data-lsp="gopls"]')).toContainText("/home/tester/project/core");
   await expect(group.locator('.tsw-lsp-row[data-lsp="pyright"]')).toHaveAttribute("title", "pyright exited");
@@ -130,14 +130,14 @@ test("Settings → Tools lists running language servers under their switch", asy
   await expect(group.locator(".tsw-lsp")).toHaveCount(0);
 });
 
-test("Settings → Tools search filters rows", async ({ page }) => {
+test("Extensions → Tools search filters rows", async ({ page }) => {
   await seed(page);
   await boot(page);
   await page.click("#settingsBtn");
   await page.click("#settingsNavTools");
   await page.fill("#toolsSearch", "echo");
-  await expect(page.locator("#settingsPaneTools .tsw-row:visible")).toHaveCount(1);
-  await expect(page.locator('#settingsPaneTools .tsw-group[data-group="builtin"]')).toBeHidden();
+  await expect(page.locator("#extPaneTools .tsw-row:visible")).toHaveCount(1);
+  await expect(page.locator('#extPaneTools .tsw-group[data-group="builtin"]')).toBeHidden();
 });
 
 test("the composer Tools popover sets session switches that beat global", async ({ page }) => {
@@ -249,7 +249,7 @@ test("a tools/pending event raises the banner for the open session only", async 
   await expect(page.locator("#toolsBanner")).toContainText("1 new tool");
 });
 
-test("pasting a command into Settings → MCP previews and adds the server", async ({ page }) => {
+test("pasting a command into Extensions → MCP previews and adds the server", async ({ page }) => {
   await page.addInitScript(() => {
     (window as any).__e2eMcp = { servers: [] };
   });

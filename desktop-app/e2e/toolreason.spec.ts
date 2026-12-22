@@ -3,6 +3,7 @@
 // and clicking it opens the full tool row. A call without a reason
 // shows its tool row directly.
 import { test, expect, type Page } from "@playwright/test";
+import { openWork } from "./work";
 
 type Tool = { id: string; name: string; arguments: string; result: string; status: string };
 
@@ -39,6 +40,7 @@ async function emit(page: Page, steps: Array<string | Tool>): Promise<void> {
       else h.onTool(s);
     }
   }, steps);
+  await openWork(page);
 }
 
 const run = (page: Page) => page.locator("#messages [data-tool-run]").first();

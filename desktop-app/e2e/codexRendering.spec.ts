@@ -29,15 +29,14 @@ for (const harness of ["codex", "", "claude"]) {
       }
       (window as any).__renderView = view;
     }, harness);
-    const groups = page.locator("#messages .codex-work");
-    await expect(groups).toHaveCount(harness === "codex" ? 1 : 0);
-    if (harness === "codex") {
-      await expect(groups.locator(":scope > summary")).toContainText("2 tools");
-      await expect(groups.locator(":scope > summary")).toContainText("1 failed");
-      await groups.locator(":scope > summary").click();
-      await expect(groups.locator(".think-block")).toHaveCount(2);
-      await expect(groups.locator(".tool-run")).toHaveCount(2);
-    }
+    const groups = page.locator("#messages .work-group");
+    await expect(groups).toHaveCount(1);
+    await expect(groups).not.toHaveAttribute("open", "");
+    await expect(groups.locator(":scope > summary")).toContainText("2 tools");
+    await expect(groups.locator(":scope > summary")).toContainText("1 failed");
+    await groups.locator(":scope > summary").click();
+    await expect(groups.locator(".think-block")).toHaveCount(2);
+    await expect(groups.locator(".tool-run")).toHaveCount(2);
     await page.evaluate(() => {
       const view = (window as any).__renderView;
       view.apply({ event: "chat/delta", delta: "Progress update." });
@@ -46,7 +45,7 @@ for (const harness of ["codex", "", "claude"]) {
       view.apply({ event: "chat/delta", delta: "Done." });
       view.finish({ reply: "Done." });
     });
-    await expect(groups).toHaveCount(harness === "codex" ? 2 : 0);
+    await expect(groups).toHaveCount(2);
     await expect(page.locator("#messages .agent-text").filter({ hasText: "Progress update." })).toBeVisible();
     await page.evaluate(async (harness) => {
       const stateModule = "/src/core/state.ts";
@@ -69,10 +68,73 @@ for (const harness of ["codex", "", "claude"]) {
         false,
       );
     }, harness);
-    await expect(groups).toHaveCount(harness === "codex" ? 1 : 0);
+    await expect(groups).toHaveCount(1);
     await expect(page.locator("#messages .worked-fold .think-block")).toHaveCount(2);
   });
 }
+
+test("Paladin using Copilot groups live work before completion through the shared event pipeline", async ({
+  page,
+}, testInfo) => {
+  await page.evaluate(async () => {
+    const stateModule = "/src/core/state.ts";
+    const { state } = await import(stateModule);
+    state.providers.push({
+      name: "copilot",
+      apiType: "openai",
+      apiUrl: "https://api.githubcopilot.com",
+      model: "gpt-5",
+      models: ["gpt-5"],
+      hasKey: true,
+    });
+    state.selectedProvider = "copilot";
+    state.selectedModel = "gpt-5";
+    (window as any).__e2eOpenExtra = { "": { provider: "copilot", model: "gpt-5", harness: "" } };
+    (window as any).__e2eRunTurn = async (_params: unknown, handlers: any) => {
+      (window as any).__copilotHandlers = handlers;
+      handlers.onReasoning("Inspect the files.");
+      handlers.onTool({
+        id: "copilot-read",
+        name: "read",
+        arguments: '{"path":"main.go"}',
+        result: "read",
+        status: "ok",
+      });
+      handlers.onReasoning("Check the next step.");
+      await new Promise<void>((resolve) => ((window as any).__releaseCopilot = resolve));
+      handlers.onDelta("The change is ready.");
+      return { reply: "The change is ready.", stats: { durationMs: 2000, tokens: 10, genMs: 1000 } };
+    };
+  });
+  await page.fill("#promptInput", "Check this using Copilot");
+  await page.click("#sendBtn");
+  const group = page.locator("#messages .work-group");
+  await expect(group).toHaveCount(1);
+  await expect(group).not.toHaveAttribute("open", "");
+  await expect(group.locator(":scope > summary")).toContainText("Working · 1 tool");
+  await expect(page.locator("#messages .worked-fold")).toHaveCount(0);
+  await expect(group.locator(".think-block")).toHaveCount(2);
+  await expect(group.locator(".think-block").first()).toBeHidden();
+  await group.locator(":scope > summary").click();
+  await expect(group.locator(".think-block").first()).toBeVisible();
+  await page.evaluate(() =>
+    (window as any).__copilotHandlers.onTool({
+      id: "copilot-read",
+      name: "read",
+      arguments: '{"path":"main.go"}',
+      result: "updated",
+      status: "ok",
+    }),
+  );
+  await expect(group).toHaveCount(1);
+  await expect(group).toHaveAttribute("open", "");
+  await group.locator(":scope > summary").click();
+  await page.screenshot({ path: testInfo.outputPath("copilot-live-work.png"), animations: "disabled" });
+  await page.evaluate(() => (window as any).__releaseCopilot());
+  await expect(page.locator("#messages .worked-fold")).toHaveCount(1);
+  await expect(page.locator("#messages").getByText("The change is ready.", { exact: true })).toBeVisible();
+  await expect(page.locator("#messages .worked-body .agent-text", { hasText: "The change is ready." })).toHaveCount(0);
+});
 
 test("generated images load separately and stay outside both folds live and after reload", async ({ page }) => {
   await page.evaluate(async () => {
@@ -110,7 +172,7 @@ test("generated images load separately and stay outside both folds live and afte
     await expect(image).toBeVisible();
     await expect.poll(() => image.evaluate((el: HTMLImageElement) => el.naturalWidth)).toBeGreaterThan(0);
   }
-  await expect(page.locator(".worked-body .generated-image, .codex-work .generated-image")).toHaveCount(0);
+  await expect(page.locator(".worked-body .generated-image, .work-group .generated-image")).toHaveCount(0);
   await images.first().click();
   await expect(page.locator("#sessionImageViewer")).toBeVisible();
   await page.keyboard.press("Escape");
@@ -140,7 +202,7 @@ test("generated images load separately and stay outside both folds live and afte
     );
   });
   await expect(images).toHaveCount(2);
-  await expect(page.locator(".worked-body .generated-image, .codex-work .generated-image")).toHaveCount(0);
+  await expect(page.locator(".worked-body .generated-image, .work-group .generated-image")).toHaveCount(0);
   await expect(images.first()).toBeVisible();
 });
 
@@ -208,7 +270,7 @@ test("a Codex session routes mixed work and image deliverables through the live 
   });
   await page.fill("#promptInput", "Create a preview");
   await page.click("#sendBtn");
-  await expect(page.locator("#messages .codex-work")).toHaveCount(1);
+  await expect(page.locator("#messages .work-group")).toHaveCount(1);
   await expect(page.locator("#messages .generated-image img")).toBeVisible();
   await expect(page.locator("#messages .generated-image img")).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath("codex-live-work.png"), animations: "disabled" });
@@ -249,8 +311,8 @@ test("Codex approval stays outside nested work and subsequent work starts a new 
     view.apply({ event: "chat/reasoning", reasoning: "Continue." });
   });
   await expect(page.locator("#messages .approval-card")).toBeVisible();
-  await expect(page.locator(".codex-work .approval-card")).toHaveCount(0);
-  await expect(page.locator("#messages .codex-work")).toHaveCount(2);
+  await expect(page.locator(".work-group .approval-card")).toHaveCount(0);
+  await expect(page.locator("#messages .work-group")).toHaveCount(2);
   expect(errors).toEqual([]);
 });
 

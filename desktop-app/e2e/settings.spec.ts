@@ -148,11 +148,12 @@ test("prompt helper proposes a reviewable edit without saving it", async ({ page
   await expect(page.locator("#settingsSystemPrompt")).toHaveValue(/Make it more concise/);
 });
 
-test("settings content uses its width and tools search is one field", async ({ page }) => {
-  await page.click("#settingsBtn");
-  await page.click("#settingsNavTools");
-  const pane = await page.locator("#settingsPaneTools").boundingBox();
-  const body = await page.locator("#settingsContentBody").boundingBox();
+test("the hub's tools pane uses its width and tools search is one field", async ({ page }) => {
+  await page.click("#extensionsBtn");
+  await page.click('#extScope [data-ext-scope="paladin"]');
+  await page.click("#extTabTools");
+  const pane = await page.locator("#extPaneTools").boundingBox();
+  const body = await page.locator(".ext-body").boundingBox();
   expect(pane!.width).toBeGreaterThan(body!.width * 0.85);
   const search = page.locator(".tsw-search");
   await expect(search).toBeVisible();
@@ -172,9 +173,6 @@ test("every settings section keeps the shared layout", async ({ page }) => {
     ["Appearance", "Appearance"],
     ["Resources", "Resources"],
     ["Memory", "Memory"],
-    ["Mcp", "MCP servers"],
-    ["Hooks", "Hooks"],
-    ["Tools", "Tools"],
   ] as const;
   for (const [id, title] of sections) {
     await page.locator(`#settingsNav${id}`).click();
@@ -203,7 +201,6 @@ test("settings search stays available when the sidebar scrolls", async ({ page }
   await page.setViewportSize({ width: 1050, height: 720 });
   await page.click("#settingsBtn");
   await page.locator("#settingsNavTools").scrollIntoViewIfNeeded();
-  await page.locator("#settingsNavTools").click();
   const sidebar = await page.locator("#settingsSidebar").boundingBox();
   const search = await page.locator("#settingsSearch").boundingBox();
   expect(search!.y).toBeGreaterThanOrEqual(sidebar!.y);

@@ -2,6 +2,7 @@
 // small auto-approved mark, not a raw "Called with / Returned" card and not
 // a second line repeating the command.
 import { expect, test } from "@playwright/test";
+import { openWork } from "./work";
 
 const COMMAND = "source ~/.nvm/nvm.sh >/dev/null 2>&1; ./node_modules/.bin/playwright test e2e/chat.spec.ts | tail -25";
 const ARGS = JSON.stringify({
@@ -43,6 +44,7 @@ test("a Claude background task shows one compact row with an auto-approved mark"
 
   const row = page.locator('#messages .tool-row[data-tool="claude_task"]');
   await expect(row).toBeAttached();
+  await openWork(page);
   const head = row.locator("> .tool-row-head");
   // The row reads as a task, not as a raw "Calling claude_task".
   await expect(head).not.toContainText("claude_task");

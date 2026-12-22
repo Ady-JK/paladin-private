@@ -120,6 +120,7 @@ test("scrolling inside thinking does not turn off transcript follow", async ({ p
   await startStream(page);
   await streamAnswer(page, 25);
   await streamThinking(page, 35);
+  await page.locator(".work-group > summary").last().click();
   await expect.poll(() => fromBottom(page)).toBeLessThan(2);
   const body = page.locator(".think-block[open] .think-body").last();
   await body.evaluate((el) => {

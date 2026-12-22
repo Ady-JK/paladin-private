@@ -76,6 +76,7 @@ async function __paladinBaseInvoke(cmd, args) {
       window.__e2eTerminalWrites = (window.__e2eTerminalWrites || []).concat([args]);
       return true;
     case "terminalResize":
+      window.__e2eTerminalResizes = (window.__e2eTerminalResizes || []).concat([args]);
       return true;
     case "terminalClose":
       window.__e2eTerminalCloses = (window.__e2eTerminalCloses || []).concat([args]);
@@ -456,6 +457,27 @@ async function __paladinBaseInvoke(cmd, args) {
       };
       return args && args.deep ? status : { installed: status.installed, loggedIn: false, models: [] };
     }
+    case "codexPlugins":
+    case "codexPluginRead":
+    case "codexPluginInstall":
+    case "codexPluginUninstall":
+    case "codexPluginSetEnabled":
+    case "codexMarketplaceAdd":
+    case "codexMarketplaceRemove":
+    case "codexMarketplaceUpgrade":
+    case "codexHooks":
+    case "codexHookSet":
+    case "codexMcp":
+    case "codexMcpSetEnabled":
+    case "codexMcpAdd":
+    case "codexMcpRemove":
+    case "codexMcpReload":
+    case "codexMcpLogin":
+    case "codexSkillList":
+    case "codexSkillSet":
+    case "codexApps":
+    case "codexAppSet":
+      return window.__e2eExtInvoke(cmd, args || {});
     case "codexSkills":
       window.__e2eSkillCalls = (window.__e2eSkillCalls || []).concat([args]);
       return (
@@ -1640,6 +1662,10 @@ window.paladin = {
       window.__e2eViewReloads = (window.__e2eViewReloads || []).concat([name]);
       return true;
     },
+    stop: async (name) => {
+      window.__e2eViewStops = (window.__e2eViewStops || []).concat([name]);
+      return true;
+    },
     back: async (name) => {
       window.__e2eViewBacks = (window.__e2eViewBacks || []).concat([name]);
       return window.__e2eCanGoBack !== false;
@@ -1647,6 +1673,12 @@ window.paladin = {
     forward: async (name) => {
       window.__e2eViewForwards = (window.__e2eViewForwards || []).concat([name]);
       return window.__e2eCanGoForward !== false;
+    },
+    onShortcut: (cb) => {
+      window.__e2eViewShortcut = cb;
+      return () => {
+        window.__e2eViewShortcut = null;
+      };
     },
     onState: (cb) => {
       window.__e2eViewStateCb = cb;
@@ -1693,7 +1725,9 @@ window.paladin = {
     },
   },
   shell: {
-    openExternal: async () => {},
+    openExternal: async (url) => {
+      window.__e2eOpened = (window.__e2eOpened || []).concat([url]);
+    },
   },
   windows: {
     minimize: async () => {},
@@ -1778,6 +1812,320 @@ window.__e2eCustomInvoke = (cmd, args) => {
       find("skill." + args.name).enabled = !!args.enabled;
       return true;
     }
+  }
+  throw new Error("unknown " + cmd);
+};
+
+// The extensions hub's fake Codex: plugins and marketplaces, hooks, MCP servers,
+// skills and apps, kept in memory so installs, switches and removals show up in
+// the next read. Every call is recorded in __e2eExtCalls. Hooks for tests:
+//   __e2eExtDelay   ms every call takes (to see busy states)
+//   __e2eExtFail    {method: "message"} makes that method reject
+//   __e2eExtErrors  catalog load errors codexPlugins reports
+window.__e2eExtInvoke = async function (cmd, args) {
+  const w = window;
+  w.__e2eExtCalls = (w.__e2eExtCalls || []).concat([{ cmd, args: JSON.parse(JSON.stringify(args)) }]);
+  if (w.__e2eExtDelay) await new Promise((resolve) => setTimeout(resolve, w.__e2eExtDelay));
+  if (w.__e2eExtFail && w.__e2eExtFail[cmd]) throw new Error(w.__e2eExtFail[cmd]);
+  if (!w.__e2eExt) {
+    const plugin = (id, market, extra) => ({
+      id: `${id}@${market}`,
+      name: id,
+      marketplace: market,
+      displayName: id[0].toUpperCase() + id.slice(1),
+      description: `About ${id}`,
+      developer: "Acme",
+      category: "Productivity",
+      installed: false,
+      enabled: false,
+      installable: true,
+      signInOnInstall: true,
+      source: "local",
+      capabilities: ["Read"],
+      brand: "#2563EB",
+      ...extra,
+    });
+    w.__e2eExt = {
+      marketplaces: [
+        {
+          name: "bundled",
+          displayName: "Bundled",
+          path: "/m/bundled/.agents/plugins/marketplace.json",
+          upgradable: false,
+          removable: false,
+          plugins: [
+            plugin("chrome", "bundled", { featured: true, description: "Control Chrome" }),
+            plugin("docs", "bundled", {
+              installed: true,
+              enabled: true,
+              installable: false,
+              version: "2.0",
+              installedVersion: "1.0",
+              updateAvailable: true,
+              description: "Create and edit documents",
+            }),
+            plugin("locked", "bundled", { installable: false, blocked: "Turned off by your administrator" }),
+          ],
+        },
+        {
+          name: "openai-curated-remote",
+          displayName: "OpenAI Curated Remote",
+          upgradable: false,
+          removable: false,
+          plugins: [
+            plugin("teams", "openai-curated-remote", {
+              installed: true,
+              enabled: true,
+              installable: false,
+              source: "remote",
+              signInOnInstall: false,
+              description: "Microsoft Teams",
+            }),
+          ],
+        },
+        {
+          name: "mine",
+          displayName: "My marketplace",
+          path: "/m/mine/.agents/plugins/marketplace.json",
+          source: "https://example.com/mine.git",
+          upgradable: true,
+          removable: true,
+          plugins: [plugin("tool", "mine", { description: "A tool" })],
+        },
+      ],
+      hooks: [
+        {
+          key: "k1",
+          event: "preToolUse",
+          handler: "command",
+          command: "echo hooked",
+          matcher: "Bash",
+          source: "plugin",
+          pluginId: "docs@bundled",
+          enabled: true,
+          managed: false,
+          trust: "untrusted",
+          hash: "sha256:a/sha256:b",
+        },
+        {
+          key: "k2",
+          event: "stop",
+          handler: "command",
+          command: "notify.sh",
+          source: "user",
+          enabled: true,
+          managed: false,
+          trust: "trusted",
+        },
+        {
+          key: "k3",
+          event: "sessionStart",
+          handler: "command",
+          command: "audit.sh",
+          source: "mdm",
+          enabled: true,
+          managed: true,
+          trust: "managed",
+        },
+      ],
+      mcp: [
+        {
+          name: "local",
+          status: "connected",
+          auth: "unsupported",
+          tools: 3,
+          transport: "stdio",
+          target: "node srv.js",
+          enabled: true,
+          configured: true,
+        },
+        {
+          name: "docs",
+          status: "authenticationRequired",
+          auth: "notLoggedIn",
+          tools: 0,
+          transport: "http",
+          target: "https://docs.example.com/mcp",
+          enabled: true,
+          configured: true,
+        },
+        {
+          name: "broken",
+          status: "failed",
+          auth: "unsupported",
+          tools: 0,
+          error: "spawn failed",
+          transport: "stdio",
+          target: "nope",
+          enabled: true,
+          configured: true,
+        },
+        { name: "codex_apps", status: "connected", auth: "unsupported", tools: 2, enabled: true, configured: false },
+        {
+          name: "docs-srv",
+          status: "connected",
+          auth: "unsupported",
+          tools: 1,
+          pluginId: "docs@bundled",
+          enabled: true,
+          configured: false,
+        },
+      ],
+      skills: [
+        {
+          name: "guava",
+          title: "Guava",
+          description: "Answers with a fixed word.",
+          scope: "repo",
+          path: "/w/.agents/skills/guava/SKILL.md",
+          enabled: true,
+        },
+        {
+          name: "docs:read",
+          description: "Read documents",
+          scope: "user",
+          path: "/p/docs/SKILL.md",
+          pluginId: "docs@bundled",
+          enabled: true,
+        },
+        {
+          name: "create-plan",
+          description: "Make a plan",
+          scope: "system",
+          path: "/s/create-plan/SKILL.md",
+          enabled: false,
+        },
+      ],
+      apps: [
+        { id: "connector_b", name: "Microsoft Teams", enabled: true, callable: true },
+        { id: "connector_a", name: "Microsoft SharePoint", enabled: false, callable: true },
+      ],
+    };
+  }
+  const ext = w.__e2eExt;
+  const findPlugin = (id) => {
+    for (const m of ext.marketplaces) for (const p of m.plugins) if (p.id === id) return p;
+    return null;
+  };
+  const byName = (name) => {
+    for (const m of ext.marketplaces) for (const p of m.plugins) if (p.name === name) return p;
+    return null;
+  };
+  const clone = (v) => JSON.parse(JSON.stringify(v));
+  switch (cmd) {
+    case "codexPlugins":
+      return { marketplaces: clone(ext.marketplaces), errors: w.__e2eExtErrors || [] };
+    case "codexPluginRead": {
+      const p = byName(args.name);
+      if (!p) throw new Error("no such plugin " + args.name);
+      return {
+        ...clone(p),
+        longDescription: `${p.displayName}, in long form`,
+        website: "https://example.com/site",
+        privacy: "javascript:alert(1)",
+        defaultPrompts: ["Try it out"],
+        skills: [{ name: `${p.name}:read`, description: "Reads things", enabled: true }],
+        hooks: ["preToolUse · hook-1"],
+        mcpServers: [`${p.name}-srv`],
+        apps: ["Drive"],
+      };
+    }
+    case "codexPluginInstall": {
+      const p = byName(args.name);
+      if (!p) throw new Error("no such plugin " + args.name);
+      p.installed = true;
+      p.enabled = true;
+      p.installable = false;
+      p.updateAvailable = false;
+      p.installedVersion = p.version || "1.0";
+      return { signInOnInstall: true, appsToSignIn: w.__e2eExtSignIn || [] };
+    }
+    case "codexPluginUninstall": {
+      const p = findPlugin(args.pluginId);
+      if (!p) throw new Error("no such plugin " + args.pluginId);
+      p.installed = false;
+      p.enabled = false;
+      p.installable = true;
+      return null;
+    }
+    case "codexPluginSetEnabled": {
+      if (typeof args.enabled !== "boolean") throw new Error("invalid params: enabled is required");
+      findPlugin(args.pluginId).enabled = args.enabled;
+      return null;
+    }
+    case "codexMarketplaceAdd": {
+      const name = args.source
+        .split("/")
+        .pop()
+        .replace(/\.git$/, "");
+      if (ext.marketplaces.some((m) => m.name === name)) return { name, alreadyAdded: true };
+      ext.marketplaces.push({
+        name,
+        displayName: name,
+        path: `/m/${name}/marketplace.json`,
+        source: args.source,
+        upgradable: true,
+        removable: true,
+        plugins: [],
+      });
+      return { name, alreadyAdded: false };
+    }
+    case "codexMarketplaceRemove":
+      ext.marketplaces = ext.marketplaces.filter((m) => m.name !== args.name);
+      return null;
+    case "codexMarketplaceUpgrade":
+      return {
+        upgraded: args.name ? [args.name] : ext.marketplaces.filter((m) => m.upgradable).map((m) => m.name),
+        failed: [],
+      };
+    case "codexHooks":
+      return { hooks: clone(ext.hooks), warnings: w.__e2eExtHookWarnings || [], errors: [] };
+    case "codexHookSet": {
+      const h = ext.hooks.find((x) => x.key === args.key);
+      if (!h) throw new Error("no such hook");
+      if (typeof args.enabled === "boolean") h.enabled = args.enabled;
+      if (args.trustHash) h.trust = "trusted";
+      return null;
+    }
+    case "codexMcp":
+      return clone(ext.mcp);
+    case "codexMcpSetEnabled":
+      ext.mcp.find((s) => s.name === args.name).enabled = args.enabled;
+      return null;
+    case "codexMcpAdd":
+      if (ext.mcp.some((s) => s.name === args.name)) throw new Error(`MCP server ${args.name} already exists`);
+      ext.mcp.push({
+        name: args.name,
+        status: "",
+        auth: "unsupported",
+        tools: 0,
+        transport: args.url ? "http" : "stdio",
+        target: args.url || [args.command, ...(args.args || [])].join(" "),
+        enabled: true,
+        configured: true,
+      });
+      return null;
+    case "codexMcpRemove":
+      ext.mcp = ext.mcp.filter((s) => s.name !== args.name);
+      return null;
+    case "codexMcpReload":
+      return null;
+    case "codexMcpLogin":
+      return { url: "https://auth.example.com/login?id=1" };
+    case "codexSkillList":
+      return clone(ext.skills);
+    case "codexSkillSet": {
+      if (typeof args.enabled !== "boolean") throw new Error("invalid params: enabled is required");
+      const s = ext.skills.find((x) => (args.path ? x.path === args.path : x.name === args.name));
+      if (!s) throw new Error("no such skill");
+      s.enabled = args.enabled;
+      return null;
+    }
+    case "codexApps":
+      return clone(ext.apps).sort((a, b) => a.name.localeCompare(b.name));
+    case "codexAppSet":
+      ext.apps.find((a) => a.id === args.id).enabled = args.enabled;
+      return null;
   }
   throw new Error("unknown " + cmd);
 };

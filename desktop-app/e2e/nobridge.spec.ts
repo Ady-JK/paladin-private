@@ -47,11 +47,11 @@ test("the sites menu opens under its anchor without a bridge", async ({ page }) 
   // The menu hangs off the card, so its old container-relative offset put it a
   // whole card-height down. It is placed from its anchor now.
   await page.locator("#modeBrowserBtn").click();
-  await page.locator("#browserNewTab").click();
+  await page.locator("#browserBody .web-menu-trigger").click();
   const menu = page.locator("#webMenu");
   await expect(menu).toBeVisible();
 
-  const anchor = (await page.locator("#browserNewTab").boundingBox())!;
+  const anchor = (await page.locator("#browserBody .web-menu-trigger").boundingBox())!;
   const box = (await menu.boundingBox())!;
   // Directly below the + that opened it, not pinned to the window's bottom.
   expect(box.y).toBeGreaterThan(anchor.y);

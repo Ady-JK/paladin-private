@@ -24,8 +24,14 @@ test("a live turn folds its working into 'Worked for' when it ends", async ({ pa
   await page.fill("#promptInput", "do it");
   await page.click("#sendBtn");
 
-  // While it runs, the working is shown as it happens: nothing is folded.
-  await expect(page.locator('#messages .tool-run, #messages [data-tool="shell"]').first()).toBeVisible();
+  // Live work has the same compact disclosure for every harness. The outer
+  // duration fold is still reserved for completed turns.
+  const liveWork = page.locator("#messages .work-group");
+  await expect(liveWork).toBeVisible();
+  await expect(liveWork).not.toHaveAttribute("open", "");
+  await expect(liveWork.locator(".tool-run")).toBeHidden();
+  await liveWork.locator(":scope > summary").click();
+  await expect(liveWork.locator(".tool-run")).toBeVisible();
   await expect(page.locator("details.worked-fold")).toHaveCount(0);
 
   await page.evaluate(() => (window as any).__release());
@@ -79,6 +85,7 @@ test("history folds the same way, and keeps the reply open", async ({ page }) =>
   await expect(page.locator("#messages")).toContainText("It is fine.");
   await expect(page.locator("#messages .think-block")).toBeHidden();
   await fold.locator(":scope > summary").click();
+  await page.locator("#messages .work-group > summary").first().click();
   await expect(page.locator("#messages .think-block")).toBeVisible();
   await expect(fold).toContainText("Looking now.");
 });

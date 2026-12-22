@@ -2,6 +2,7 @@
 // gets a purpose-built view (terminal, file lines, checklist, Q&A, key
 // values) instead of raw "Input"/"Output" JSON dumps.
 import { test, expect, type Page } from "@playwright/test";
+import { openWork } from "./work";
 
 type Tool = { id: string; name: string; arguments: string; result: string; status: string };
 
@@ -33,6 +34,7 @@ async function setup(page: Page): Promise<void> {
 // open emits one call and expands its row, returning the body.
 async function open(page: Page, t: Tool) {
   await page.evaluate((t) => (window as any).__h.onTool(t), t);
+  await openWork(page);
   const row = page.locator(`#messages .tool-row[data-tool="${t.name}"]`).last();
   const group = row.locator("xpath=ancestor::*[@data-tool-run]").locator(".tool-run-head");
   if (await group.count()) await group.click();

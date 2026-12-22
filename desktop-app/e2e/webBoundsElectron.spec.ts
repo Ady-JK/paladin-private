@@ -31,7 +31,7 @@ test("native website follows its surface in split and full layouts at different 
     const page = await app.firstWindow();
     await page.locator("#modeBrowserBtn").click();
     await expect(page.locator("#browserView")).toBeVisible();
-    await page.locator("#browserNewTab").click();
+    await page.locator("#browserBody .web-menu-trigger").click();
     await expect(page.locator("#webMenu")).toBeVisible();
     if (process.env.PALADIN_WEB_PROOF_DIR) {
       fs.mkdirSync(process.env.PALADIN_WEB_PROOF_DIR, { recursive: true });
@@ -128,7 +128,7 @@ test("the native page keeps up with its surface while a panel slides", async () 
     const page = await app.firstWindow();
     await page.locator("#modeBrowserBtn").click();
     await expect(page.locator("#browserView")).toBeVisible();
-    await page.locator("#browserNewTab").click();
+    await page.locator("#browserBody .web-menu-trigger").click();
     await expect(page.locator("#webMenu")).toBeVisible();
     await page.locator('[data-web-open="https://chatgpt.com/"]').click();
     await expect(page.locator(".web-surface")).toBeVisible();
