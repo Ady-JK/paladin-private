@@ -15,3 +15,4 @@ voice/wasm/
 voice/worker.mjs
 voice/NOTICES.md
 voice/.extract/
+voice/models/medium-streaming-en/
