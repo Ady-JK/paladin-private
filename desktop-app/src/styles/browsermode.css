@@ -23,15 +23,13 @@
   display: flex;
   flex-shrink: 0;
   align-items: center;
-  gap: 4px;
-  height: 40px;
-  padding: 0 4px 0 8px;
-  border-bottom: 1px solid var(--color-slate-200);
-  background: var(--color-slate-100);
+  gap: 5px;
+  height: 44px;
+  padding: 7px 4px 0 10px;
+  background: var(--color-slate-200);
 }
 .dark .browser-bar {
-  border-color: var(--color-slate-800);
-  background: var(--color-slate-900);
+  background: #202023;
 }
 
 .browser-new {
@@ -77,15 +75,17 @@
 
 .browser-tab {
   display: flex;
-  min-width: 0;
-  max-width: 200px;
-  flex: 0 0 auto;
+  min-width: 110px;
+  width: 200px;
+  max-width: 220px;
+  flex: 0 1 200px;
   align-items: center;
-  gap: 6px;
-  height: 28px;
-  padding: 0 6px 0 9px;
+  gap: 9px;
+  height: 37px;
+  padding: 0 9px 0 12px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-bottom: 0;
+  border-radius: 10px 10px 0 0;
   font-size: 12px;
   color: var(--color-slate-600);
   transition:
@@ -102,16 +102,64 @@
   background: rgb(255 255 255 / 0.06);
 }
 .browser-tab.is-active {
-  border-color: var(--color-slate-200);
-  background: var(--color-slate-50);
+  border-color: transparent;
+  background: var(--color-slate-100);
   color: var(--color-slate-900);
 }
 .dark .browser-tab.is-active {
-  border-color: var(--color-slate-700);
-  background: var(--color-slate-950);
-  color: var(--color-slate-50);
+  border-color: transparent;
+  background: #303035;
+  color: #e6e6e9;
+}
+.browser-tab:focus-visible,
+.browser-tab-close:focus-visible,
+.browser-new:focus-visible {
+  outline: 2px solid var(--color-accent-500);
+  outline-offset: -3px;
+}
+.browser-site-icon {
+  position: relative;
+  display: grid;
+  width: 16px;
+  height: 16px;
+  place-items: center;
+  flex-shrink: 0;
+  color: var(--color-slate-500);
+}
+.browser-site-icon img {
+  position: absolute;
+  inset: 0;
+  width: 16px;
+  height: 16px;
+  object-fit: contain;
+  background: var(--color-slate-100);
+}
+.dark .browser-site-icon img {
+  background: #202023;
+}
+.dark .is-active .browser-site-icon img {
+  background: #303035;
+}
+.browser-tab-spinner {
+  width: 13px;
+  height: 13px;
+  border: 1.5px solid rgb(128 128 128 / 0.3);
+  border-top-color: currentColor;
+  border-radius: 50%;
+  animation: browser-spin 800ms linear infinite;
+}
+@keyframes browser-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .browser-tab-spinner {
+    animation: none;
+  }
 }
 .browser-tab-title {
+  flex: 1;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

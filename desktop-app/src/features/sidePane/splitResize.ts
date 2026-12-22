@@ -14,8 +14,8 @@
 //      sessions drawer dispatches one) recorded "0" and the next open
 //      came in at the minimum width instead of half.
 //   2. Only the split-mode CSS rule reads the fraction. Writing inline
-//      `flex` on the pane is what used to pin it to its old pixel width in
-//      tab view, where the pane must fill the split instead.
+//      `flex` on the pane would pin it to a pixel width in tab view, where
+//      the pane must fill the split instead.
 //
 // The drag itself only moves a preview line: a native browser page lives
 // in another process and is positioned by pixel bounds, so re-laying it out

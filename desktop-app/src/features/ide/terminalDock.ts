@@ -147,11 +147,6 @@ export class TerminalDock {
       event.preventDefault();
       setHeight(root.getBoundingClientRect().height + (event.key === "ArrowUp" ? 16 : -16));
     });
-    new ResizeObserver(() => {
-      for (const tab of this.options.terminals()) {
-        if (this.enabled && this.open && tab.term && !tab.body.hidden) tab.fit?.fit();
-      }
-    }).observe(this.body);
   }
 
   setEnabled(enabled: boolean): void {

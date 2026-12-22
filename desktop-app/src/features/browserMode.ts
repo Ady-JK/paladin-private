@@ -24,8 +24,22 @@ export function setBrowserPages(next: BrowserPage[], bodies: HTMLElement[]): voi
   pages = next;
   const strip = stripHtml(pages);
   if (strip !== stripCache) {
+    const focused =
+      document.activeElement instanceof HTMLElement && tabsEl.contains(document.activeElement)
+        ? document.activeElement
+        : null;
+    const key = focused?.closest<HTMLElement>("[data-page]")?.dataset.page;
+    const closing = focused?.hasAttribute("data-page-close");
+    const scroll = tabsEl.scrollLeft;
     stripCache = strip;
     tabsEl.innerHTML = strip;
+    tabsEl.scrollLeft = scroll;
+    if (key) {
+      const selector = closing ? `[data-page-close="${CSS.escape(key)}"]` : `[data-page="${CSS.escape(key)}"]`;
+      const next =
+        tabsEl.querySelector<HTMLElement>(selector) ?? tabsEl.querySelector<HTMLElement>('[aria-selected="true"]');
+      next?.focus({ preventScroll: true });
+    }
   }
   // The page bodies are moved, not copied: they are the same DOM the pane uses.
   const activeBody = bodies.find((_, index) => next[index]?.active);

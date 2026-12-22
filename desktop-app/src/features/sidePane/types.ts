@@ -53,6 +53,8 @@ export type WebTab = {
   viewName: string;
   title: string;
   url: string;
+  loading: boolean;
+  favicon: string;
   body: HTMLElement;
 };
 
@@ -67,6 +69,7 @@ export type TerminalTab = {
   fit: FitAddon | null;
   pendingText: string[];
   pendingInput: string;
+  inputReady: boolean;
   terminalId: string;
   starting: Promise<void> | null;
   closed: boolean;
