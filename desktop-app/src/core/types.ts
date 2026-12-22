@@ -487,9 +487,11 @@ export type RetryInfo = {
 // CompactionInfo is a chat/compact event. reason is "auto" (near the
 // context window) or "overflow" (provider rejected the prompt).
 // summary is the model-written summary on a done phase, so the UI can
-// show what was kept without re-reading the transcript.
+// show what was kept without re-reading the transcript. Claude Code writes its
+// summary after the compaction is announced, so a "summary" phase follows
+// "done" and fills in the divider it drew.
 export type CompactionInfo = {
-  phase: "start" | "done" | "failed";
+  phase: "start" | "done" | "summary" | "failed";
   reason: string;
   tokensBefore: number;
   tokensAfter?: number;
@@ -991,3 +993,108 @@ export type CustomState = CustomItem & {
   path?: string;
   missing?: string[];
 };
+
+// ---- Extensions hub: Codex plugins, MCP, hooks, skills, apps ----
+
+// CodexPlugin is one plugin as a list row.
+export type CodexPlugin = {
+  id: string;
+  name: string;
+  marketplace: string;
+  displayName: string;
+  description?: string;
+  developer?: string;
+  category?: string;
+  version?: string;
+  installedVersion?: string;
+  installed: boolean;
+  enabled: boolean;
+  updateAvailable?: boolean;
+  installable: boolean;
+  // blocked says why a plugin cannot be installed, e.g. an administrator turned it off.
+  blocked?: string;
+  signInOnInstall?: boolean;
+  source?: string;
+  capabilities?: string[];
+  brand?: string;
+  featured?: boolean;
+};
+
+export type CodexMarketplace = {
+  name: string;
+  displayName: string;
+  path?: string;
+  source?: string;
+  // upgradable marks a git marketplace, which can pull; removable one the user added.
+  upgradable: boolean;
+  removable: boolean;
+  plugins: CodexPlugin[];
+};
+
+export type CodexPluginList = { marketplaces: CodexMarketplace[]; errors?: string[] };
+
+export type CodexPluginDetail = CodexPlugin & {
+  longDescription?: string;
+  website?: string;
+  privacy?: string;
+  terms?: string;
+  defaultPrompts?: string[];
+  skills: { name: string; description?: string; enabled: boolean }[];
+  hooks: string[];
+  mcpServers: string[];
+  apps: string[];
+  // logo is a data URL of a small local image.
+  logo?: string;
+  shareUrl?: string;
+};
+
+export type CodexInstallResult = {
+  signInOnInstall: boolean;
+  appsToSignIn: { id: string; name: string; installUrl?: string }[];
+};
+
+export type CodexHook = {
+  key: string;
+  event: string;
+  handler: string;
+  command?: string;
+  server?: string;
+  tool?: string;
+  matcher?: string;
+  timeoutSec?: number;
+  source: string;
+  pluginId?: string;
+  sourcePath?: string;
+  enabled: boolean;
+  managed: boolean;
+  trust: "trusted" | "untrusted" | "modified" | "managed" | string;
+  hash?: string;
+};
+
+export type CodexHooksReport = { hooks: CodexHook[]; warnings: string[]; errors: string[] };
+
+export type CodexMcpServer = {
+  name: string;
+  status?: string;
+  auth?: string;
+  tools: number;
+  error?: string;
+  pluginId?: string;
+  transport?: "stdio" | "http";
+  target?: string;
+  enabled: boolean;
+  // configured servers are in Codex's config, so they can be removed.
+  configured: boolean;
+};
+
+export type CodexSkillRow = {
+  name: string;
+  title?: string;
+  description?: string;
+  scope?: string;
+  path?: string;
+  pluginId?: string;
+  enabled: boolean;
+};
+
+export type CodexApp = { id: string; name: string; enabled: boolean; callable: boolean };

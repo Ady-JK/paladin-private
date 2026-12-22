@@ -47,7 +47,7 @@ import { createApprovalCard, focusApproval, paintApproval } from "./approvals";
 import { formatUsd } from "./usage";
 import { icon } from "../icons";
 import { thinkingLabel } from "./thinking";
-import { CodexWorkGroup } from "../adapters/codex/workGroup";
+import { WorkGroup, revealWork } from "./workGroup";
 import { createGeneratedImage, updateGeneratedImage } from "../adapters/codex/generatedImage";
 import { StreamingMarkdown } from "./streamingMarkdown";
 
@@ -162,10 +162,12 @@ class TurnRenderer {
   private readonly cards = new Map<string, HTMLElement>();
   // run is the open group of consecutive calls; text closes it.
   private run: ToolRun | null = null;
-  private work: CodexWorkGroup | null = null;
-  private readonly workOwners = new Map<string, CodexWorkGroup>();
+  private work: WorkGroup | null = null;
+  private readonly workOwners = new Map<string, WorkGroup>();
   private retryNotice: HTMLElement | null = null;
   private divider: HTMLElement | null = null;
+  // The divider of the compaction that just finished, for a summary that follows it.
+  private doneDivider: HTMLElement | null = null;
   private paintQueued = false;
   private paintTimer = 0;
   // dirty means the streamed text changed while this turn was detached;
@@ -269,9 +271,9 @@ class TurnRenderer {
 
   // schedulePaint coalesces a burst of deltas into one markdown pass.
   // While detached there is nothing to paint: mark the turn dirty and
-  // let repaint() catch up when it is mounted again. Re-parsing the
-  // whole message per token (what this used to do) made background
-  // subagents pay for text nobody was looking at.
+  // let repaint() catch up when it is mounted again. Re-parsing the whole
+  // message per token would make background subagents pay for text nobody
+  // is looking at.
   private schedulePaint(): void {
     if (!this.mounted()) {
       this.dirty = true;
@@ -471,12 +473,8 @@ class TurnRenderer {
   }
 
   private placeWork(el: HTMLElement): HTMLElement {
-    if (this.hooks.harness !== "codex") {
-      this.container.insertBefore(el, this.segEl.nextSibling);
-      return el;
-    }
     if (!this.work) {
-      this.work = new CodexWorkGroup();
+      this.work = new WorkGroup();
       this.container.insertBefore(this.work.el, this.segEl.nextSibling);
     }
     this.work.body.append(el);
@@ -594,6 +592,10 @@ class TurnRenderer {
   // summary so the user sees what was kept, later text streams below.
   private compact(info: CompactionInfo): void {
     this.clearRetry();
+    if (info.phase === "summary") {
+      if (this.doneDivider && info.summary) paintDividerSummary(this.doneDivider, info.summary);
+      return;
+    }
     if (info.phase === "start" || !this.divider) {
       this.flushSegment();
       this.run = null;
@@ -610,6 +612,7 @@ class TurnRenderer {
       this.status("compacting context…");
     } else {
       this.status("thinking…");
+      this.doneDivider = this.divider;
       this.divider = null;
     }
     this.tail();
@@ -629,6 +632,7 @@ class TurnRenderer {
       this.flushSegment();
     }
     if (turn.error) {
+      revealWork(this.wrapper);
       if (!this.reply.trim() && this.tools.size === 0 && this.cards.size === 0 && this.approvals.size === 0) {
         this.wrapper.remove();
       } else if (!this.reply.trim()) {
@@ -642,6 +646,9 @@ class TurnRenderer {
       this.markdown.append(this.segment);
       this.markdown.finish();
     }
+    // Accumulated reply includes commentary before tools. Only the current
+    // final text segment means this turn reached an answer after its work.
+    if (turn.stopped || turn.cancelled || !this.segment.trim()) revealWork(this.wrapper);
     this.tail();
     return null;
   }

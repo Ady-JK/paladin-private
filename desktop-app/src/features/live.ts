@@ -15,7 +15,7 @@ import { escapeHtml } from "../core/format";
 import { createTurn, dismissGreeting, followTail, scrollToBottom, mountLinkCards } from "./chatView";
 import { mountImage, mountUserAttachments, mountUserImage, registerImage } from "./mediaGallery";
 import { TurnView } from "./turnView";
-import { isCodexSession } from "../adapters/codex/workGroup";
+import { sessionHarness } from "../core/harness";
 import { handleAskToolEvent } from "./ask";
 import { handleTodoToolEvent, refreshTodos } from "./todos";
 import { refreshUsage, scheduleUsageRefresh } from "./usage";
@@ -301,6 +301,13 @@ export function hasRunningTurn(sessionId: string): boolean {
   return !!entries.get(sessionId)?.running;
 }
 
+// runningIsContinuation is true while a turn nobody typed is running (a goal
+// Codex continues by itself): it has no user row, and its edits belong to the
+// turn before it.
+export function runningIsContinuation(sessionId: string): boolean {
+  return !!entries.get(sessionId)?.running?.resume;
+}
+
 export function runningTurnIndex(sessionId: string): number | undefined {
   return entries.get(sessionId)?.running?.index;
 }
@@ -355,15 +362,20 @@ function promote(row: HTMLElement): void {
 function newView(e: Entry): TurnView {
   return new TurnView({
     sessionId: e.sessionId,
-    harness: isCodexSession(e.sessionId) ? "codex" : "",
+    harness: sessionHarness(e.sessionId),
     mounted: () => e.root.isConnected && canDisplay(e),
     visible: () => visible(e.sessionId),
     tool: (tool) => onTool(e, tool),
   });
 }
 
+// Tools whose settling may have changed files, so the change list is worth
+// refreshing. Codex reports deletions and patches it cannot split into hunks
+// as "delete" and "apply_patch".
+const FILE_CHANGING_TOOLS = new Set(["shell", "write", "edit", "delete", "apply_patch"]);
+
 function onTool(e: Entry, tool: ToolInfo): void {
-  if (tool.status !== "running" && ["shell", "write", "edit"].includes(tool.name) && visible(e.sessionId)) {
+  if (tool.status !== "running" && FILE_CHANGING_TOOLS.has(tool.name) && visible(e.sessionId)) {
     noteToolChange(e.sessionId, e.running ? e.users.get(e.running.turnId) : null, tool.id);
   }
   if (tool.name === "ask") {
@@ -744,7 +756,7 @@ function paintFinishedTurn(
 }
 
 // scheduleTurnMeta refreshes the budget, todos and worktree chip once
-// per burst; rapid turns and subagents used to fire three RPCs each.
+// per burst: without that, rapid turns and subagents would fire three RPCs each.
 let turnMetaTimer = 0;
 function scheduleTurnMeta(): void {
   if (turnMetaTimer) return;

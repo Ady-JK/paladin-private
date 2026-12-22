@@ -3,7 +3,7 @@
 // flags failed or untrusted servers, and live mcp/status updates.
 
 import * as api from "../core/api";
-import { mcpBodyEl, modelSelectBtn, settingsNavMcpEl } from "../core/dom";
+import { extTabMcpEl, mcpBodyEl, modelSelectBtn, settingsNavMcpEl } from "../core/dom";
 import { escapeHtml, shortPath } from "../core/format";
 import { state } from "../core/state";
 import type { MCPNamedServer, MCPOverview, MCPScope, MCPServerStatus, MCPState } from "../core/types";
@@ -346,15 +346,18 @@ function restoreFocus(k: FocusKey): void {
 
 function paintNavDot(): void {
   const bad = failed(overview).length > 0 || needsTrust(overview);
-  let dot = settingsNavMcpEl.querySelector<HTMLElement>(".mcp-nav-dot");
-  if (bad && !dot) {
-    dot = document.createElement("span");
-    dot.className = "mcp-nav-dot";
-    settingsNavMcpEl.append(dot);
-  } else if (!bad && dot) {
-    dot.remove();
+  // The hub's MCP tab is where it is read, Settings' link to it is where it is found.
+  for (const host of [extTabMcpEl, settingsNavMcpEl]) {
+    let dot = host.querySelector<HTMLElement>(".mcp-nav-dot");
+    if (bad && !dot) {
+      dot = document.createElement("span");
+      dot.className = "mcp-nav-dot";
+      host.append(dot);
+    } else if (!bad && dot) {
+      dot.remove();
+    }
+    if (dot) dot.dataset.tone = failed(overview).length ? "error" : "warn";
   }
-  if (dot) dot.dataset.tone = failed(overview).length ? "error" : "warn";
 }
 
 // ---- actions ----

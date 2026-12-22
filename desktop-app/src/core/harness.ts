@@ -37,6 +37,13 @@ export function codexProvider(): ProviderInfo {
 
 // activeProviders are the providers the picker may choose from right now.
 const noProviders: ProviderInfo[] = [];
+
+// Resolve the owning session, not the selected composer: background sessions
+// and side panes retain the right adapter-specific capabilities.
+export function sessionHarness(sessionId: string): string {
+  const session = state.sessions.find((session) => session.sessionId === sessionId);
+  return session ? (session.harness ?? "") : sessionId === state.sessionId ? state.harness : "";
+}
 export function activeProviders(): ProviderInfo[] {
   if (state.harness === CLAUDE) {
     if (!state.claude) return noProviders;

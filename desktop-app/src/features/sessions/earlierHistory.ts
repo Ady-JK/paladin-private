@@ -13,10 +13,10 @@ import { buildHistory } from "./history";
 // `currentGeneration` is the session-open counter; work that finishes for an
 // older open is discarded.
 export function createEarlierHistory(currentGeneration: () => number) {
-  // HISTORY_PAGE is how many transcript rows are painted at once. Long
-  // sessions used to fetch, parse and build every message before the
-  // first pixels; older rows now load on demand. The core turn-aligns
-  // every window, so each page is a whole number of turn groups.
+  // HISTORY_PAGE is how many transcript rows are fetched and painted at a
+  // time. Older rows load on demand, so a long session does not build every
+  // message before the first pixels. The core turn-aligns every window, so
+  // each page is a whole number of turn groups.
   const HISTORY_PAGE = 120;
   let historyStart = 0;
   let historyHasMore = false;

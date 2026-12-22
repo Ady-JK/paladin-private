@@ -4,7 +4,7 @@
 // a session's tool list — and so its prompt cache — changes.
 
 import * as api from "../core/api";
-import { modelSelectBtn, settingsPaneToolsEl, toolsBodyEl } from "../core/dom";
+import { extPaneToolsEl, modelSelectBtn, toolsBodyEl } from "../core/dom";
 import { escapeHtml } from "../core/format";
 import { state } from "../core/state";
 import type { LanguageServer, ToolBehavior, ToolSwitch, ToolsOverview } from "../core/types";
@@ -50,7 +50,7 @@ export async function loadTools(): Promise<void> {
     overview = null;
     loadedFor = key;
     paintAll();
-    if (!settingsPaneToolsEl.classList.contains("hidden")) {
+    if (!extPaneToolsEl.hidden) {
       toolsBodyEl.innerHTML = `<div class="mem-empty mem-error">Could not load tools: ${escapeHtml(String(error))}</div>`;
     }
   }

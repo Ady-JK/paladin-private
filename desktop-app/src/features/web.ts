@@ -12,6 +12,7 @@ import { icon } from "../icons";
 import { closeMenu, closeModal, isMenuOpen, openModal, toggleMenu } from "../ui/anim";
 import { toast } from "../ui/toast";
 import { closeWebTabsForUrl, openWebTab, STANDALONE_PANE_SESSION } from "./sidePane";
+import { paintWebShortcuts } from "./sidePane/webTab";
 
 const SITES_KEY = "paladin.sites";
 // SEEDED_KEY records that the defaults were offered once. Without it,
@@ -104,6 +105,7 @@ function restoreSites(): void {
 
 function persistSites(): void {
   saveJson(SITES_KEY, state.customSites);
+  paintWebShortcuts();
 }
 
 function rowsHtml(): string {
@@ -255,9 +257,9 @@ function buildMenu(): void {
 
 // openNewSite opens the add-site dialog; the Escape handler in main calls
 // closeNewSite.
-function openNewSite(): void {
-  siteNameEl.value = "";
-  siteUrlEl.value = "";
+function openNewSite(name = "", url = ""): void {
+  siteNameEl.value = name;
+  siteUrlEl.value = url;
   openModal(siteModalEl);
   siteNameEl.focus();
 }
@@ -313,10 +315,24 @@ function addSite(): void {
 export function initWeb(): void {
   restoreSites();
   buildMenu();
-  // Browser mode's + asks for the same menu the header used to own.
-  window.addEventListener("paladin:browser-menu", () => openWebMenuFromKey());
+  // The browser toolbar's overflow menu owns saved sites. Plus now opens a
+  // new tab directly, and the new-tab shortcuts use the same site store.
+  window.addEventListener("paladin:browser-menu", (event) => {
+    const anchor = (event as CustomEvent<unknown>).detail;
+    openWebMenuFromKey(anchor instanceof HTMLElement ? anchor : undefined);
+  });
+  window.addEventListener("paladin:add-site", () => openNewSite());
+  window.addEventListener("paladin:save-site", (event) => {
+    const site = (event as CustomEvent<{ name: string; url: string }>).detail;
+    if (!site || !site.url.startsWith("https://")) return;
+    if (state.customSites.some((saved) => saved.url === site.url)) {
+      toast("This site is already saved.");
+      return;
+    }
+    openNewSite(site.name, site.url);
+  });
 
-  $("#siteCloseBtn").addEventListener("click", closeNewSite);
+  $("#siteCloseBtn").addEventListener("click", () => closeNewSite());
   $("#siteCancelBtn").addEventListener("click", closeNewSite);
   $("#siteAddBtn").addEventListener("click", addSite);
   siteModalEl.addEventListener("click", (event) => {

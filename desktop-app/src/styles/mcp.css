@@ -375,15 +375,15 @@
   opacity: 0.6;
   cursor: progress;
 }
-/* settings.css styles every textarea under #settingsContentBody with
-   `#settingsContentBody :is(… textarea …)` — an ID plus :is() specificity —
-   and is imported after this file, so the editor's height has to outrank
-   it. Two IDs do that. */
-#settingsContentBody #settingsPaneMcp .mcp-editor {
+/* settings.css styles every textarea under the Settings body and the hub body
+   with `:is(…) :is(… textarea …)`: an ID, a class and an element. It is
+   imported after this file, so the editor's height has to outrank it. Two IDs
+   do that. */
+#extensionsShell #extPaneMcp .mcp-editor {
   flex: 1 1 auto;
   min-height: 0;
 }
-#settingsContentBody #settingsPaneMcp .mcp-editor textarea {
+#extensionsShell #extPaneMcp .mcp-editor textarea {
   min-height: 300px;
   height: auto;
   flex: 1 1 auto;

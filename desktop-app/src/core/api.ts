@@ -4,6 +4,13 @@
 
 import type {
   BudgetView,
+  CodexApp,
+  CodexHooksReport,
+  CodexInstallResult,
+  CodexMcpServer,
+  CodexPluginDetail,
+  CodexPluginList,
+  CodexSkillRow,
   CodexStatus,
   CodexSkill,
   ContextView,
@@ -918,4 +925,95 @@ export function compactionSet(
   sessionId?: string,
 ): Promise<CompactionView> {
   return invoke<CompactionView>("compactionSet", { provider, model, percent, window, sessionId });
+}
+
+// ---- Extensions hub: Codex plugins, MCP, hooks, skills, apps ----
+
+export function codexPlugins(cwd: string): Promise<CodexPluginList> {
+  return invoke<CodexPluginList>("codexPlugins", { cwd });
+}
+
+export function codexPluginRead(target: {
+  marketplacePath?: string;
+  remoteMarketplace?: string;
+  name: string;
+}): Promise<CodexPluginDetail> {
+  return invoke<CodexPluginDetail>("codexPluginRead", target);
+}
+
+export function codexPluginInstall(target: {
+  marketplacePath?: string;
+  remoteMarketplace?: string;
+  name: string;
+}): Promise<CodexInstallResult> {
+  return invoke<CodexInstallResult>("codexPluginInstall", target);
+}
+
+export function codexPluginUninstall(pluginId: string): Promise<void> {
+  return invoke<void>("codexPluginUninstall", { pluginId });
+}
+
+export function codexPluginSetEnabled(pluginId: string, enabled: boolean): Promise<void> {
+  return invoke<void>("codexPluginSetEnabled", { pluginId, enabled });
+}
+
+export function codexMarketplaceAdd(source: string, ref?: string): Promise<{ name: string; alreadyAdded: boolean }> {
+  return invoke<{ name: string; alreadyAdded: boolean }>("codexMarketplaceAdd", { source, ref });
+}
+
+export function codexMarketplaceRemove(name: string): Promise<void> {
+  return invoke<void>("codexMarketplaceRemove", { name });
+}
+
+export function codexMarketplaceUpgrade(name?: string): Promise<{ upgraded: string[]; failed: string[] }> {
+  return invoke<{ upgraded: string[]; failed: string[] }>("codexMarketplaceUpgrade", { name });
+}
+
+export function codexHooks(cwd: string): Promise<CodexHooksReport> {
+  return invoke<CodexHooksReport>("codexHooks", { cwd });
+}
+
+// codexHookSet switches a hook on or off, or trusts its current content.
+export function codexHookSet(key: string, change: { enabled?: boolean; trustHash?: string }): Promise<void> {
+  return invoke<void>("codexHookSet", { key, ...change });
+}
+
+export function codexMcp(cwd: string): Promise<CodexMcpServer[]> {
+  return invoke<CodexMcpServer[]>("codexMcp", { cwd });
+}
+
+export function codexMcpSetEnabled(name: string, enabled: boolean): Promise<void> {
+  return invoke<void>("codexMcpSetEnabled", { name, enabled });
+}
+
+export function codexMcpAdd(server: { name: string; command?: string; args?: string[]; url?: string }): Promise<void> {
+  return invoke<void>("codexMcpAdd", server);
+}
+
+export function codexMcpRemove(name: string): Promise<void> {
+  return invoke<void>("codexMcpRemove", { name });
+}
+
+export function codexMcpReload(): Promise<void> {
+  return invoke<void>("codexMcpReload", {});
+}
+
+export function codexMcpLogin(name: string): Promise<{ url: string }> {
+  return invoke<{ url: string }>("codexMcpLogin", { name });
+}
+
+export function codexSkillList(cwd: string): Promise<CodexSkillRow[]> {
+  return invoke<CodexSkillRow[]>("codexSkillList", { cwd });
+}
+
+export function codexSkillSet(skill: { name?: string; path?: string }, enabled: boolean): Promise<void> {
+  return invoke<void>("codexSkillSet", { ...skill, enabled });
+}
+
+export function codexApps(): Promise<CodexApp[]> {
+  return invoke<CodexApp[]>("codexApps", {});
+}
+
+export function codexAppSet(id: string, enabled: boolean): Promise<void> {
+  return invoke<void>("codexAppSet", { id, enabled });
 }

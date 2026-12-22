@@ -1,17 +1,10 @@
-import type { ToolInfo } from "../../core/types";
-import { state } from "../../core/state";
-import { icon } from "../../icons";
+import type { ToolInfo } from "../core/types";
+import { icon } from "../icons";
 
-// Resolve the owner, not the selected composer: background sessions and side
-// panes must keep their own harness's rendering.
-export function isCodexSession(sessionId: string): boolean {
-  const session = state.sessions.find((session) => session.sessionId === sessionId);
-  return session ? session.harness === "codex" : sessionId === state.sessionId && state.harness === "codex";
-}
-
-// One disclosure for an uninterrupted stretch of reasoning and tool calls.
-// Text, deliverables and user interaction end the stretch.
-export class CodexWorkGroup {
+// Every harness uses one disclosure for an uninterrupted stretch of reasoning
+// and tool calls. Text, deliverables and user interaction end the stretch.
+// Adapters translate events; they do not choose a different work layout.
+export class WorkGroup {
   readonly el = document.createElement("details");
   readonly body = document.createElement("div");
   private readonly label = document.createElement("span");
@@ -21,16 +14,16 @@ export class CodexWorkGroup {
   private thinking = false;
 
   constructor() {
-    this.el.className = "codex-work";
+    this.el.className = "work-group";
     const summary = document.createElement("summary");
     summary.innerHTML = icon("tl-tools", "h-4 w-4");
-    this.label.className = "codex-work-label";
+    this.label.className = "work-group-label";
     this.failure.className = "tool-fail";
     const caret = document.createElement("span");
-    caret.className = "codex-work-caret";
+    caret.className = "work-group-caret";
     caret.innerHTML = icon("chevron-right", "h-3 w-3");
     summary.append(this.label, this.failure, caret);
-    this.body.className = "codex-work-body";
+    this.body.className = "work-group-body";
     this.el.append(summary, this.body);
     this.paint();
   }
@@ -60,4 +53,9 @@ export class CodexWorkGroup {
     this.failure.textContent = failed ? `${failed} failed` : "";
     this.failure.hidden = !failed;
   }
+}
+
+// Incomplete turns and tools-only results stay inspectable without extra clicks.
+export function revealWork(root: ParentNode): void {
+  for (const group of Array.from(root.querySelectorAll<HTMLDetailsElement>(".work-group"))) group.open = true;
 }

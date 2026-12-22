@@ -694,10 +694,10 @@ html.light .image-viewer-count {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
-.codex-work {
+.work-group {
   margin: 8px 0;
 }
-.codex-work > summary {
+.work-group > summary {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -706,16 +706,16 @@ html.light .image-viewer-count {
   color: var(--color-slate-500);
   list-style: none;
 }
-.codex-work > summary::-webkit-details-marker {
+.work-group > summary::-webkit-details-marker {
   display: none;
 }
-.codex-work-caret {
+.work-group-caret {
   transition: transform 120ms;
 }
-.codex-work[open] > summary .codex-work-caret {
+.work-group[open] > summary .work-group-caret {
   transform: rotate(90deg);
 }
-.codex-work-body {
+.work-group-body {
   padding-left: 12px;
   border-left: 1px solid var(--color-slate-700);
 }

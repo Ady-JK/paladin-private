@@ -11,7 +11,8 @@ import { ToolRun } from "../toolRun";
 import { mountImage, mountUserAttachments, registerImage } from "../mediaGallery";
 import { paintProtection } from "../snapshotProtection";
 import { createQuestionCard } from "../../adapters/agentQuestion";
-import { CodexWorkGroup, isCodexSession } from "../../adapters/codex/workGroup";
+import { sessionHarness } from "../../core/harness";
+import { WorkGroup, revealWork } from "../workGroup";
 import { createGeneratedImage } from "../../adapters/codex/generatedImage";
 
 // buildHistory appends a persisted transcript's rows to container.
@@ -25,15 +26,11 @@ export function buildHistory(
   let agentBody: HTMLElement | null = null;
   // run is the open group of consecutive calls; any text closes it.
   let run: ToolRun | null = null;
-  const codex = isCodexSession(sessionId);
-  let work: CodexWorkGroup | null = null;
-  const appendWork = (el: HTMLElement): CodexWorkGroup | null => {
-    if (!codex) {
-      agentBody!.append(el);
-      return null;
-    }
+  const codex = sessionHarness(sessionId) === "codex";
+  let work: WorkGroup | null = null;
+  const appendWork = (el: HTMLElement): WorkGroup => {
     if (!work) {
-      work = new CodexWorkGroup();
+      work = new WorkGroup();
       agentBody!.append(work.el);
     }
     work.body.append(el);
@@ -58,7 +55,7 @@ export function buildHistory(
   let rowIncomplete = false;
   let agentIncomplete = false;
   const finishAgent = (): void => {
-    if (agentBody && !agentIncomplete) foldWork(agentBody, agentStats);
+    if (agentBody && (agentIncomplete || !foldWork(agentBody, agentStats))) revealWork(agentBody);
     agentBody = null;
     agentStats = undefined;
     agentIncomplete = false;
