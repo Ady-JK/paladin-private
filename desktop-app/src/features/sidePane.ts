@@ -21,6 +21,7 @@ import {
   hasRunningTurn,
   liveBadge,
   onResync,
+  runningIsContinuation,
   runningTurnIndex,
   runningUserRow,
   setLiveVisible,
@@ -30,9 +31,10 @@ import { sessionActivityChanged } from "../core/sessionActivity";
 import { createAgentTab, loadAgent, paintHead } from "./sidePane/agentTab";
 import { clip, errorText } from "./sidePane/utils";
 import { createChatTab, isBlankChat, sendChat } from "./sidePane/sideChat";
-import { activateTerminal, newTerminalTab, terminalEvent } from "./sidePane/terminal";
+import { activateTerminal, disposeTerminal, newTerminalTab, terminalEvent } from "./sidePane/terminal";
 import { TerminalDock } from "./ide/terminalDock";
-import { newWebTab, normalizeWebUrl, setWebStatus, webHost } from "./sidePane/webTab";
+import { newWebTab, setWebStatus, updateWebToolbar, webHost } from "./sidePane/webTab";
+import { resolveWebInput } from "./sidePane/webAddress";
 import { navigateBrowser, newBrowserTab, stopBrowserPick, updateBrowserToolbar } from "./sidePane/browserTab";
 import { loadChangeDiff, newChangesTab, paintChangesTab } from "./sidePane/changesTab";
 import { wireSplitResize } from "./sidePane/splitResize";
@@ -207,10 +209,9 @@ export function setIDETerminalMode(on: boolean): void {
   // IDE mode lays out its own panels, and its terminals and pages live in the
   // dock, so the pane is only there when something else is open in it.
   if (on && !tabSet.tabs.some((tab) => tab.kind !== "terminal" && !isBrowserPage(tab))) paneOpen = false;
-  // Leaving IDE mode hands the window back to the conversation. Whether the
-  // pane comes with it depends on whether it has anything to show: an empty
-  // pane used to be forced open here, so Agent mode came back as a half-width
-  // column of nothing after any visit to the IDE.
+  // Leaving IDE mode hands the window back to the conversation. The pane
+  // comes back only if it has something to show; forcing an empty pane open
+  // would leave Agent mode as a half-width column of nothing.
   if (!on) paneOpen = hasPaneContent();
   hideLiveChanges(state.sessionId);
   terminalDock.setEnabled(on);
@@ -402,9 +403,9 @@ function paintLiveChanges(
 // Refresh after a tool settles or a session is opened. Persisted user
 // rows carry transcript indices; the current live row is passed in.
 // noteToolChange coalesces the live changes marker after a mutating
-// tool run. A busy turn used to call refreshChanges on every command,
-// and each call re-reads every recorded step (two git invocations per
-// step) even when the command changed nothing.
+// tool run. A busy turn must not call refreshChanges per command: each call
+// re-reads every recorded step (two git invocations per step), even when the
+// command changed nothing.
 let toolChangeTimer = 0;
 let toolChangePending: { sessionId: string; liveRow: HTMLElement | null; callId?: string | undefined } | null = null;
 export function noteToolChange(sessionId: string, liveRow: HTMLElement | null | undefined, callId?: string): void {
@@ -446,10 +447,13 @@ export async function refreshChanges(
       const activeRow = runningUserRow(sessionId);
       const sameLiveRow = !liveRow || !activeRow || liveRow === activeRow;
       const activeIndex = activeRow?.dataset.turnIndex ?? runningTurnIndex(sessionId);
+      // A continuation has no row of its own, so it continues the newest turn.
       const activeTurn = hasRunningTurn(sessionId)
-        ? (data.turns.find((item) => sameLiveRow && item.callIds?.includes(callId ?? "")) ??
-          data.turns.find((item) => activeIndex !== undefined && item.turn === Number(activeIndex)) ??
-          runningTurn(data.turns))
+        ? runningIsContinuation(sessionId)
+          ? (data.turns[data.turns.length - 1] ?? null)
+          : (data.turns.find((item) => sameLiveRow && item.callIds?.includes(callId ?? "")) ??
+            data.turns.find((item) => activeIndex !== undefined && item.turn === Number(activeIndex)) ??
+            runningTurn(data.turns))
         : null;
       paintLiveChanges(sessionId, activeTurn, activeTurn ? (known.get(activeTurn.turn) ?? null) : null);
       for (const row of Array.from($("#messages").querySelectorAll<HTMLElement>("[data-turn-index]"))) {
@@ -592,6 +596,9 @@ function webState(raw: unknown): void {
     title?: unknown;
     canGoBack?: unknown;
     canGoForward?: unknown;
+    loading?: unknown;
+    favicon?: unknown;
+    error?: unknown;
   };
   if (typeof stateEvent.name !== "string") return;
   const tab = tabSet.tabs.find((t): t is WebTab => t.kind === "web" && t.viewName === stateEvent.name);
@@ -603,27 +610,46 @@ function webState(raw: unknown): void {
     setWebStatus(tab, stateEvent.url);
   }
   if (typeof stateEvent.title === "string" && stateEvent.title.trim()) tab.title = stateEvent.title.trim();
+  if (typeof stateEvent.loading === "boolean") tab.loading = stateEvent.loading;
+  if (typeof stateEvent.favicon === "string") {
+    tab.favicon =
+      stateEvent.favicon.length <= 90000 &&
+      /^data:image\/(?:png|jpeg|webp|gif|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=]+$/.test(stateEvent.favicon)
+        ? stateEvent.favicon
+        : "";
+  }
+  if (typeof stateEvent.error === "string") setWebStatus(tab, stateEvent.error);
+  else setWebStatus(tab, "");
+  updateWebToolbar(tab);
   const back = tab.body.querySelector<HTMLButtonElement>(".web-back");
   const forward = tab.body.querySelector<HTMLButtonElement>(".web-forward");
   if (back) back.disabled = stateEvent.canGoBack !== true;
   if (forward) forward.disabled = stateEvent.canGoForward !== true;
   paintTabs();
+  paintBrowserMode();
   if (ideTerminalMode) renderIDEPages(currentSet());
 }
 
 function navigateWeb(tab: WebTab, raw: string): void {
   const input = tab.body.querySelector<HTMLInputElement>(".web-url")!;
-  const url = normalizeWebUrl(raw);
+  const url = resolveWebInput(raw);
   if (!url) {
-    setWebStatus(tab, "Only secure https addresses can be opened.");
+    setWebStatus(
+      tab,
+      "Enter a search or a secure https address. Other protocols and URLs with credentials are not supported.",
+    );
     input.focus();
     return;
   }
   tab.url = url;
   tab.title = webHost(url);
+  tab.loading = true;
+  tab.favicon = "";
   input.value = url;
-  setWebStatus(tab, "Loading…");
+  setWebStatus(tab, "");
+  updateWebToolbar(tab);
   paintTabs();
+  paintBrowserMode();
   if (ideTerminalMode) renderIDEPages(currentSet());
   // Force the next sync through ensure so an already-visible tab actually
   // navigates instead of only moving its bounds.
@@ -647,6 +673,15 @@ export function openWebTab(sessionId: string, url: string, title = ""): WebTab |
       }
       return existing;
     }
+  }
+  const blank =
+    url && set.tabs.find((item): item is WebTab => item.kind === "web" && item.key === set.active && !item.url);
+  if (blank) {
+    navigateWeb(blank, url);
+    blank.title = title || webHost(url);
+    paintTabs();
+    paintBrowserMode();
+    return blank;
   }
   const tab = newWebTab(sessionId, url, title, `t${++nextKey}`, navigateWeb);
   set.tabs.push(tab);
@@ -1134,6 +1169,7 @@ function render(): void {
     // animating.
     closeMenu();
     paintTabs();
+    if (mode === "browser") paintBrowserMode();
     window.setTimeout(() => {
       if (paneOpen) return;
       bodyEl.replaceChildren();
@@ -1208,11 +1244,17 @@ function paintBrowserMode(): void {
   // Agent mode the pane holds it, and moving it here would take the native
   // surface out of the layout it is measured in.
   if (appMode() !== "browser") return;
+  if (!tabSet.tabs.some(isBrowserPage)) {
+    openWebTab(visibleSessionId(), "", "New tab");
+    return;
+  }
   const pages = tabSet.tabs.filter(isBrowserPage).map((tab) => ({
     key: tab.key,
     title: tab.title,
     url: tab.url,
     active: tab.key === tabSet.active,
+    loading: tab.kind === "web" && tab.loading,
+    favicon: tab.kind === "web" ? tab.favicon : "",
   }));
   const bodies = tabSet.tabs.filter(isBrowserPage).map((tab) => tab.body);
   setBrowserPages(pages, bodies);
@@ -1316,11 +1358,7 @@ function closeTab(key: string, dropBrowser = true, _sessionId = visibleSessionId
     removed.body.remove();
     void api.dropExternalPage(removed.viewName).catch(() => undefined);
   }
-  if (removed.kind === "terminal") {
-    removed.closed = true;
-    if (removed.terminalId) void api.terminalClose(removed.sessionId, removed.terminalId).catch(() => undefined);
-    removed.term?.dispose();
-  }
+  if (removed.kind === "terminal") disposeTerminal(removed);
   if (set.tabs.length === 0) {
     // Closing the last tab leaves the pane open on its picker: an empty pane
     // now has something to say ("open a side chat, a terminal or a browser"),
@@ -1354,11 +1392,7 @@ export function disposeSidePanes(ids: string[]): void {
       if (visibleWeb === tab.viewName) visibleWeb = "";
       void api.dropExternalPage(tab.viewName).catch(() => undefined);
     }
-    if (tab.kind === "terminal") {
-      tab.closed = true;
-      if (tab.terminalId) void api.terminalClose(tab.sessionId, tab.terminalId).catch(() => undefined);
-      tab.term?.dispose();
-    }
+    if (tab.kind === "terminal") disposeTerminal(tab);
     tab.body.remove();
   };
   // One strip: drop the tabs of deleted sessions and any subagent tab in
@@ -1471,9 +1505,7 @@ export function initSidePane(): void {
   }
   const observer = new ResizeObserver(() => {
     syncNativeSurfaces();
-    const set = state.sessionId ? currentSet() : null;
-    const tab = set && activeTab(set);
-    if (paneOpen && tab?.kind === "terminal") tab.fit?.fit();
+    // Terminals observe their own surfaces, including before any chat exists.
   });
   observer.observe(sidePaneEl);
   observer.observe(bodyEl);
@@ -1551,7 +1583,78 @@ export function initSidePane(): void {
   // mode that owns it.
   window.addEventListener("paladin:pass-to-agent", () => setAppMode("agent"));
 
-  $("#browserNewTab").addEventListener("click", () => window.dispatchEvent(new Event("paladin:browser-menu")));
+  const newBrowserTab = (): void => {
+    openWebTab(visibleSessionId(), "", "New tab");
+  };
+  $("#browserNewTab").addEventListener("click", newBrowserTab);
+  if (hasBridge())
+    bridge().views?.onShortcut?.(({ name, action }) => {
+      if (document.querySelector(".modal-overlay:not(.hidden)")) return;
+      const tab = tabSet.tabs.find((item): item is WebTab => item.kind === "web" && item.viewName === name);
+      const selected = ideTerminalMode && appMode() === "ide" ? ideBrowserKey : tabSet.active;
+      if (!tab || tab.key !== selected) return;
+      if (action === "address") {
+        const input = tab.body.querySelector<HTMLInputElement>(".web-url");
+        input?.focus();
+        input?.select();
+      } else if (action === "new") newBrowserTab();
+      else closeTab(tab.key);
+    });
+  $("#browserTabs").addEventListener(
+    "error",
+    (event) => {
+      if (event.target instanceof HTMLImageElement) event.target.hidden = true;
+    },
+    true,
+  );
+  $("#browserTabs").addEventListener("keydown", (event) => {
+    const tabs = Array.from($("#browserTabs").querySelectorAll<HTMLElement>("[role=tab]"));
+    const target = (event.target as HTMLElement).closest<HTMLElement>("[role=tab]");
+    if (!target || event.target !== target) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      target.click();
+      return;
+    }
+    const index = tabs.indexOf(target);
+    const next =
+      event.key === "ArrowRight"
+        ? tabs[(index + 1) % tabs.length]
+        : event.key === "ArrowLeft"
+          ? tabs[(index + tabs.length - 1) % tabs.length]
+          : event.key === "Home"
+            ? tabs[0]
+            : event.key === "End"
+              ? tabs.at(-1)
+              : undefined;
+    if (next) {
+      event.preventDefault();
+      const key = next.dataset.page;
+      next.click();
+      $("#browserTabs").querySelector<HTMLElement>(`[data-page="${key}"]`)?.focus();
+    }
+  });
+  document.addEventListener("keydown", (event) => {
+    if (appMode() !== "browser" || !(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+    if (document.querySelector(".modal-overlay:not(.hidden)")) return;
+    const key = event.key.toLowerCase();
+    if (key === "l") {
+      const input = $("#browserBody").querySelector<HTMLInputElement>(".web-url");
+      if (!input) return;
+      event.preventDefault();
+      input.focus();
+      input.select();
+    } else if (key === "t") {
+      event.preventDefault();
+      newBrowserTab();
+    } else if (key === "w") {
+      const tab = tabSet.tabs.find((item) => item.key === tabSet.active && isBrowserPage(item));
+      if (tab) {
+        event.preventDefault();
+        closeTab(tab.key);
+      }
+    }
+  });
   $("#browserTabs").addEventListener("click", (event) => {
     const target = event.target as HTMLElement;
     const closeKey = target.closest<HTMLElement>("[data-page-close]")?.dataset.pageClose;
@@ -1614,11 +1717,10 @@ export function initSidePane(): void {
   });
   historyBtn.addEventListener("click", (event) => {
     event.stopPropagation();
-    // + means "open the pane" and nothing else. It used to also drop a menu of
-    // "New side chat / New terminal" over the header, which duplicated the
-    // picker the pane shows when empty and covered the conversation to offer
-    // the same three choices. The pane is the one place to choose. Closing is
-    // the pane's own ✕, so + never takes the pane away.
+    // + means "open the pane" and nothing else. The pane's empty state is the
+    // one place to choose a new tab; a second menu over the header would
+    // duplicate it and cover the conversation. Closing is the pane's own ✕,
+    // so + never takes the pane away.
     closeMenu();
     showPane();
   });
