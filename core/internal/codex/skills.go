@@ -11,6 +11,7 @@ type Skill struct {
 	Scope       string // user, repo, system or admin
 	Path        string // its SKILL.md
 	Enabled     bool
+	PluginID    string // the plugin that brought it, when one did
 }
 
 // ListSkills lists the skills available for work in cwd.
@@ -39,7 +40,7 @@ func (c *Client) ListSkills(ctx context.Context, cwd string) ([]Skill, error) {
 				desc = full
 			}
 			out = append(out, Skill{Name: name, Title: iface.Str("displayName"), Description: desc, Scope: s.Str("scope"),
-				Path: s.Str("path"), Enabled: !s.Has("enabled") || boolOf(s["enabled"])})
+				Path: s.Str("path"), Enabled: !s.Has("enabled") || boolOf(s["enabled"]), PluginID: s.Str("pluginId")})
 		}
 	}
 	return out, nil

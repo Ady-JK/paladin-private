@@ -13,6 +13,15 @@ type ThreadParams struct {
 	Model          string
 	ApprovalPolicy string // untrusted, on-request, never
 	Sandbox        string // read-only, workspace-write, danger-full-access
+	// DynamicTools are tools the host runs for the thread; Codex calls them
+	// with item/tool/call. Only a new thread takes them: Codex stores them
+	// with the thread, and resuming or forking it brings them back.
+	DynamicTools []map[string]any
+	// Config overrides the thread's config (dotted keys, as Codex's -c takes),
+	// for this thread only.
+	Config map[string]any
+	// Ephemeral starts a thread Codex does not keep (a probe).
+	Ephemeral bool
 }
 
 func (p ThreadParams) wire() map[string]any {
@@ -27,6 +36,15 @@ func (p ThreadParams) wire() map[string]any {
 func (c *Client) StartThread(ctx context.Context, p ThreadParams) (string, error) {
 	params := p.wire()
 	params["serviceName"] = "paladin"
+	if len(p.DynamicTools) > 0 {
+		params["dynamicTools"] = p.DynamicTools
+	}
+	if len(p.Config) > 0 {
+		params["config"] = p.Config
+	}
+	if p.Ephemeral {
+		params["ephemeral"] = true
+	}
 	var res struct {
 		Thread struct {
 			ID string `json:"id"`
@@ -44,6 +62,16 @@ func (c *Client) StartThread(ctx context.Context, p ThreadParams) (string, error
 	return res.Thread.ID, nil
 }
 
+// InjectItems appends raw Responses API items to a thread's model-visible
+// history: the model reads them as earlier conversation, and they are not
+// turns of the thread.
+func (c *Client) InjectItems(ctx context.Context, threadID string, items []map[string]any) error {
+	if err := c.Call(ctx, "thread/inject_items", map[string]any{"threadId": threadID, "items": items}, nil); err != nil {
+		return fmt.Errorf("seed codex thread %s: %w", threadID, err)
+	}
+	return nil
+}
+
 // ResumeThread loads a thread started by an earlier process.
 func (c *Client) ResumeThread(ctx context.Context, threadID string, p ThreadParams) error {
 	if c.Loaded(threadID) {
@@ -52,6 +80,9 @@ func (c *Client) ResumeThread(ctx context.Context, threadID string, p ThreadPara
 	params := p.wire()
 	params["threadId"] = threadID
 	params["excludeTurns"] = true
+	if len(p.Config) > 0 {
+		params["config"] = p.Config
+	}
 	var res struct {
 		Model string `json:"model"`
 	}
@@ -177,6 +208,9 @@ func (c *Client) ForkThread(ctx context.Context, sourceID, lastTurnID string, p 
 	params := p.wire()
 	params["threadId"] = sourceID
 	params["excludeTurns"] = true
+	if len(p.Config) > 0 {
+		params["config"] = p.Config
+	}
 	if lastTurnID != "" {
 		params["lastTurnId"] = lastTurnID
 	}
