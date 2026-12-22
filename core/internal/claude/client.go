@@ -118,7 +118,11 @@ func Start(ctx context.Context, opts Options, control func(context.Context, Raw)
 	}
 	go c.read(lifetime, stdout)
 	var info Raw
-	info, err = c.Call(ctx, map[string]any{"subtype": "initialize", "hooks": opts.Hooks})
+	setup := map[string]any{"subtype": "initialize", "hooks": opts.Hooks}
+	if len(opts.MCPServers) > 0 {
+		setup["sdkMcpServers"], setup["sdkMcpServerConfigs"] = opts.MCPServers, opts.MCPConfigs
+	}
+	info, err = c.Call(ctx, setup)
 	if err != nil {
 		c.Close()
 		return nil, fmt.Errorf("initialize Claude Code: %w", err)

@@ -79,3 +79,75 @@ func TestTaskEventsAddNoNoticeRows(t *testing.T) {
 		t.Fatalf("a denied permission must still surface: %v", chunks)
 	}
 }
+
+// A /goal Stop hook makes the CLI re-prompt the model inside one turn. Each round
+// is its own API message, and their text must not run together.
+func TestStreamedRoundsAreSeparated(t *testing.T) {
+	p := NewProjection()
+	for _, id := range []string{"m1", "m2"} {
+		p.Apply(frame(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"` + id + `"}}}`))
+		p.Apply(frame(`{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Still waiting."}}}`))
+		p.Apply(frame(`{"type":"assistant","uuid":"u-` + id + `","message":{"id":"` + id + `","content":[{"type":"text","text":"Still waiting."}]}}`))
+	}
+	if got := p.Reply.String(); got != "Still waiting.\n\nStill waiting." {
+		t.Fatalf("rounds ran together: %q", got)
+	}
+}
+
+func TestIdleRoundsCountMessagesWithoutToolCalls(t *testing.T) {
+	p := NewProjection()
+	start := func(id string) {
+		p.Apply(frame(`{"type":"stream_event","event":{"type":"message_start","message":{"id":"` + id + `"}}}`))
+	}
+	start("m1")
+	if p.IdleRounds() != 0 {
+		t.Fatalf("first message counted: %d", p.IdleRounds())
+	}
+	start("m2")
+	start("m3")
+	if p.IdleRounds() != 2 {
+		t.Fatalf("two text-only rounds should count 2, got %d", p.IdleRounds())
+	}
+	// A round that works resets the count when the next one starts.
+	p.Apply(frame(`{"type":"assistant","uuid":"a3","message":{"id":"m3","content":[{"type":"tool_use","id":"t1","name":"Read","input":{"file_path":"/tmp/a"}}]}}`))
+	start("m4")
+	if p.IdleRounds() != 0 {
+		t.Fatalf("a tool call should reset the count, got %d", p.IdleRounds())
+	}
+	start("m5")
+	p.ResetIdle()
+	if p.IdleRounds() != 0 {
+		t.Fatalf("ResetIdle left %d", p.IdleRounds())
+	}
+}
+
+func TestChildMessagesDoNotCountAsRounds(t *testing.T) {
+	p := NewProjection()
+	p.Apply(frame(`{"type":"assistant","parent_tool_use_id":"c","uuid":"c1","message":{"id":"x1","content":[{"type":"text","text":"a"}]}}`))
+	p.Apply(frame(`{"type":"assistant","parent_tool_use_id":"c","uuid":"c2","message":{"id":"x2","content":[{"type":"text","text":"b"}]}}`))
+	p.Apply(frame(`{"type":"assistant","parent_tool_use_id":"c","uuid":"c3","message":{"id":"x3","content":[{"type":"text","text":"c"}]}}`))
+	if p.IdleRounds() != 0 {
+		t.Fatalf("subagent messages counted: %d", p.IdleRounds())
+	}
+}
+
+// Paladin's browser, which the core hosts for Claude Code as an MCP tool, is
+// the browser card. Its card keeps the browser's own JSON even though the CLI
+// adds a note of its own after the screenshot.
+func TestBrowserToolKeepsTheBrowserResult(t *testing.T) {
+	p := NewProjection()
+	p.Apply(frame(`{"type":"assistant","uuid":"a1","message":{"id":"m1","content":[{"type":"tool_use","id":"b1","name":"mcp__paladin__browser","input":{"action":"screenshot"}}]}}`))
+	chunks := p.Apply(frame(`{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"b1","content":[` +
+		`{"type":"text","text":"{\"mime_type\":\"image/png\",\"path\":\"/s/browser/screenshots/shot.png\",\"result\":{}}"},` +
+		`{"type":"image","source":{"type":"base64","media_type":"image/png","data":"AAAA"}},` +
+		`{"type":"text","text":"[Image: source: /tmp/blob.png, original 10x10]"}]}]}}`))
+	if len(chunks) != 1 || chunks[0].Tool == nil || chunks[0].Tool.Name != "browser" {
+		t.Fatalf("chunks %+v", chunks)
+	}
+	if got := chunks[0].Tool.Result; got != `{"mime_type":"image/png","path":"/s/browser/screenshots/shot.png","result":{}}` {
+		t.Fatalf("result %s", got)
+	}
+	if card := Tool("b2", BrowserTool, claude.Raw{}); card.Name != "browser" {
+		t.Fatalf("card %+v", card)
+	}
+}

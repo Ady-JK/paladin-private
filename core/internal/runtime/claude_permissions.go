@@ -135,6 +135,8 @@ func (c *claudeRun) handleControl(ctx context.Context, req claude.Raw) (any, err
 			return map[string]any{"behavior": "allow", "updatedInput": req.Obj("input")}, nil
 		}
 		return map[string]any{"behavior": "deny", "message": "Denied or interrupted by the user"}, nil
+	case "mcp_message":
+		return c.mcpCall(ctx, req)
 	default:
 		return nil, fmt.Errorf("unsupported Claude control request %q", req.Str("subtype"))
 	}

@@ -67,6 +67,31 @@ type claudeRun struct {
 	contextTokens   int64
 	usageCalls      map[string]claudeCallUsage
 	outTokens       int64
+	stalled         bool              // the goal loop was cut short by stallIfIdleLocked
+	streamMsgs      map[string]string // the API message each stream is writing, by parent tool call
+}
+
+// claudeMaxIdleRounds is how many assistant messages in a row may end without
+// a tool call before the turn is stopped. One is a normal answer. Claude Code's
+// /goal re-prompts the model through a Stop hook for as long as the condition is
+// unmet, so a model that is waiting on the user would otherwise repeat itself
+// forever inside a single turn.
+const claudeMaxIdleRounds = 2
+
+// stallIfIdleLocked stops a goal loop that is making no progress and tells the
+// user why. The goal itself stays set; the next message carries on. Callers hold c.mu.
+func (c *claudeRun) stallIfIdleLocked() {
+	if c.stalled || c.th == nil || c.p.IdleRounds() < claudeMaxIdleRounds {
+		return
+	}
+	c.stalled = true
+	c.send(agent.ChatChunk{Notice: &agent.ChatNotice{Kind: "info", Text: "Stopped the goal loop: Claude answered twice in a row without doing any work, so it is probably waiting on you. Reply to continue, or run /goal clear to drop the goal."}})
+	client := c.th.client
+	go func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_, _ = client.Call(ctx, map[string]any{"subtype": "interrupt"})
+	}()
 }
 
 func (c *claudeRun) send(chunk agent.ChatChunk) {
@@ -94,6 +119,7 @@ func (c *claudeRun) apply(raw claude.Raw) error {
 	for _, chunk := range c.p.Apply(raw) {
 		c.send(chunk)
 	}
+	c.stallIfIdleLocked()
 	if todoData != "" {
 		c.send(agent.ChatChunk{Tool: &agent.ToolActivity{ID: "claude-plan", Name: "todo", Arguments: todoData, Result: todoData, Status: session.ToolOK}})
 	}
@@ -318,6 +344,10 @@ func (c *claudeRun) stream() error {
 				if err := c.recordUsage(raw); err != nil {
 					return err
 				}
+				if c.stalled {
+					// Our own interrupt ended the turn; that is not a failure.
+					return nil
+				}
 				if raw.Bool("is_error") || raw.Str("subtype") != "success" {
 					text := strings.Join(raw.Strings("errors"), "; ")
 					if text == "" {
@@ -375,6 +405,7 @@ func (c *claudeRun) stream() error {
 					c.pendingIDs[id] = true
 					c.mu.Lock()
 					c.p.Flush(nil)
+					c.p.ResetIdle()
 					rec := transcript.UserMessage(m.Message)
 					rec.Display = m.Display
 					rec.HarnessTurn = id

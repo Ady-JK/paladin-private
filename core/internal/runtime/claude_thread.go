@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Ady-JK/paladin/core/internal/claude"
+	"github.com/Ady-JK/paladin/core/internal/session"
 	"github.com/Ady-JK/paladin/core/internal/transcript"
 	"github.com/google/uuid"
 )
@@ -116,6 +117,7 @@ func (r *AgentRuntime) claudeThreadFor(ctx context.Context, sess *transcript.Ses
 	// falls back to auto when the organisation disables bypass.
 	opts := claude.Options{Cwd: workspace, Model: model, Effort: effort, PermissionMode: claude.ModeBypass, SystemPrompt: derefString(run.req.SystemPrompt), Hooks: map[string]any{"PreToolUse": []map[string]any{{"matcher": "", "hookCallbackIds": []string{"paladin-permission"}, "onFailure": "block"}}}}
 	opts.MaxBudget = remaining
+	opts.MCPServers, opts.MCPConfigs = claudeMCPServers()
 	if fresh {
 		threadID = uuid.NewString()
 		if fork := sess.Meta.Harness.ForkOf; fork != nil {
@@ -137,6 +139,16 @@ func (r *AgentRuntime) claudeThreadFor(ctx context.Context, sess *transcript.Ses
 	client, err := claude.Start(cctx, opts, th.control)
 	if err != nil {
 		return nil, false, err
+	}
+	if !fresh {
+		// The CLI restores a resumed conversation's cost, so its next total
+		// already includes everything billed before this process. Start from
+		// that figure or each restart bills the whole history again.
+		if cp, ok := readClaudeCost(sess.Dir, threadID); ok {
+			th.cost, th.costModels = cp.Cost, cp.Models
+			// Sessions billed before the baseline was kept hold the repeats.
+			session.CapModelSpend(sess.UsagePath(), id, cp.Models)
+		}
 	}
 	th.client, th.sub = client, client.Subscription()
 	th.actMode = client.ActingMode(cctx)

@@ -179,7 +179,8 @@ func UserText(m Raw) string {
 }
 
 // Conversation follows the latest parentUuid chain, avoiding abandoned branches
-// after an external rewind and excluding sidechain/subagent conversations.
+// after an external rewind and excluding sidechain/subagent conversations. It
+// crosses compaction boundaries through logicalParentUuid.
 func Conversation(entries []Raw) []Raw {
 	byID := map[string]Raw{}
 	var leaf string
@@ -207,6 +208,12 @@ func Conversation(entries []Raw) []Raw {
 		}
 		chain = append(chain, r)
 		leaf = r.Str("parentUuid")
+		if leaf == "" {
+			// A compaction boundary starts a new chain: its parent is null and
+			// the entry before it is named logicalParentUuid. Following that
+			// keeps everything said before the compaction.
+			leaf = r.Str("logicalParentUuid")
+		}
 	}
 	for i, j := 0, len(chain)-1; i < j; i, j = i+1, j-1 {
 		chain[i], chain[j] = chain[j], chain[i]

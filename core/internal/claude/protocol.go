@@ -34,6 +34,11 @@ type Options struct {
 	ResumeAt                                                            string
 	// Hooks registers host callbacks before any tools can run.
 	Hooks map[string]any
+	// MCPServers names the MCP servers the host runs in-process; the CLI
+	// reaches them with mcp_message control requests. MCPConfigs holds their
+	// settings, keyed by name.
+	MCPServers []string
+	MCPConfigs map[string]any
 }
 type Model struct {
 	ID          string   `json:"id"`

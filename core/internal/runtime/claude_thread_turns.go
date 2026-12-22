@@ -28,6 +28,13 @@ func (th *claudeThread) acquire(run *claudeRun) error {
 }
 
 func (th *claudeThread) control(ctx context.Context, request claude.Raw) (any, error) {
+	// The MCP handshake can come before any turn (while the CLI starts) and
+	// must not adopt one; only a tools/call belongs to a turn.
+	if request.Str("subtype") == "mcp_message" {
+		if reply, ok := th.mcpReply(request); ok {
+			return reply, nil
+		}
+	}
 	for {
 		th.mu.Lock()
 		run := th.run

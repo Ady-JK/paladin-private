@@ -216,3 +216,29 @@ func TestLiveClaudeRuntimeHaiku(t *testing.T) {
 		t.Fatalf("native fork lost history: %+v", final)
 	}
 }
+
+// A goal whose condition never becomes true must not loop forever: after two
+// text-only rounds the turn is interrupted, finishes cleanly, and says why.
+func TestClaudeGoalLoopStopsWhenItMakesNoProgress(t *testing.T) {
+	rt, log := claudeRuntime(t)
+	id, cwd := openClaude(t, rt)
+	final := awaitTurn(t, submitClaude(t, rt, id, cwd, "goal-loop-test", "full-access"))
+	if final.Error != "" || final.Stopped {
+		t.Fatalf("a stalled goal should end as a normal turn: %+v", final)
+	}
+	if rounds := strings.Count(final.Reply, "Still waiting."); rounds != 3 {
+		t.Fatalf("expected three rounds before the interrupt, reply=%q", final.Reply)
+	}
+	if strings.Contains(final.Reply, "Still waiting.Still waiting.") {
+		t.Fatalf("rounds ran together: %q", final.Reply)
+	}
+	var noticed bool
+	for _, e := range log.all() {
+		if e.Event == "chat/notice" && e.Notice != nil && strings.Contains(e.Notice.Text, "Stopped the goal loop") {
+			noticed = true
+		}
+	}
+	if !noticed {
+		t.Fatalf("no notice explaining the stop: %s", describe(log.all()))
+	}
+}
